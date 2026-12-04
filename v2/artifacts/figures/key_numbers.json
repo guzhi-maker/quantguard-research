@@ -1,0 +1,271 @@
+{
+  "ablation": {
+    "baseline": {
+      "features": [
+        "momentum_20",
+        "momentum_60",
+        "volatility_20",
+        "volatility_60",
+        "max_drawdown_60",
+        "amount_ratio_5_20",
+        "amihud_20",
+        "gap_open_5",
+        "industry_relative_momentum_20",
+        "residual_vol_20"
+      ],
+      "fundamental_factors": [],
+      "ic_mean": 0.0535,
+      "ic_ir": 1.796,
+      "win_rate": null,
+      "indep_ic": 0.0444,
+      "indep_n": null,
+      "top_excess": 0.00727,
+      "coverage_low": 0.1008,
+      "coverage_high": 0.1012,
+      "elapsed_s": 910.0
+    },
+    "extended": {
+      "features": [
+        "momentum_20",
+        "momentum_60",
+        "volatility_20",
+        "volatility_60",
+        "max_drawdown_60",
+        "amount_ratio_5_20",
+        "amihud_20",
+        "gap_open_5",
+        "industry_relative_momentum_20",
+        "residual_vol_20",
+        "bp_ttm",
+        "cfp_ttm",
+        "rev_growth_q",
+        "gross_margin"
+      ],
+      "ic_mean": 0.0762,
+      "ic_ir": 1.971,
+      "indep_ic": 0.0841,
+      "top_excess": 0.006092,
+      "coverage_low": 0.1024,
+      "coverage_high": 0.1027,
+      "elapsed_s": 750.8
+    },
+    "baseline_same_window": {
+      "features": [
+        "momentum_20",
+        "momentum_60",
+        "volatility_20",
+        "volatility_60",
+        "max_drawdown_60",
+        "amount_ratio_5_20",
+        "amihud_20",
+        "gap_open_5",
+        "industry_relative_momentum_20",
+        "residual_vol_20"
+      ],
+      "window": [
+        "2024-07-09",
+        "2026-10-23"
+      ],
+      "ic_mean": 0.0686,
+      "ic_ir": 1.858,
+      "indep_ic": 0.077,
+      "indep_n": 28,
+      "top_excess": 0.006892,
+      "coverage_low": 0.1024,
+      "coverage_high": 0.1028,
+      "elapsed_s": 609.2
+    }
+  },
+  "fundamental_ic": [
+    {
+      "name": "leverage",
+      "ic": -0.005732416787861565
+    },
+    {
+      "name": "net_margin",
+      "ic": -0.0056679400564997075
+    },
+    {
+      "name": "roa_ttm",
+      "ic": -0.0022010416555740095
+    },
+    {
+      "name": "roe_ttm",
+      "ic": 0.002703101198957647
+    },
+    {
+      "name": "ocf_ni_ratio",
+      "ic": 0.005599469387344672
+    },
+    {
+      "name": "ni_growth_q",
+      "ic": 0.007957684018356247
+    },
+    {
+      "name": "gross_margin",
+      "ic": 0.012168755185195144
+    },
+    {
+      "name": "div_yield",
+      "ic": 0.01668164467265066
+    },
+    {
+      "name": "sp_ttm",
+      "ic": 0.017808373752608585
+    },
+    {
+      "name": "cfp_ttm",
+      "ic": 0.022415103240522673
+    },
+    {
+      "name": "ep_ttm",
+      "ic": 0.023337244194613718
+    },
+    {
+      "name": "rev_growth_q",
+      "ic": 0.02442738677564384
+    },
+    {
+      "name": "bp_ttm",
+      "ic": 0.04069147642279961
+    }
+  ],
+  "ladder": [
+    {
+      "label": "保守",
+      "risk_level": 1.0,
+      "status": "ok",
+      "positions": 50,
+      "expected_return": 0.000559,
+      "cvar95": 0.04,
+      "volatility": 0.055095,
+      "turnover": 0.2368,
+      "cost_estimate": 0.000548,
+      "cash_weight": 0.7632,
+      "top3_weight": 0.0277,
+      "hhi": 0.0013,
+      "gross_exposure": 0.2368,
+      "mode": null
+    },
+    {
+      "label": "稳健",
+      "risk_level": 3.25,
+      "status": "ok",
+      "positions": 30,
+      "expected_return": 0.001211,
+      "cvar95": 0.06,
+      "volatility": 0.085852,
+      "turnover": 0.3412,
+      "cost_estimate": 0.00079,
+      "cash_weight": 0.6588,
+      "top3_weight": 0.0518,
+      "hhi": 0.0041,
+      "gross_exposure": 0.3412,
+      "mode": null
+    },
+    {
+      "label": "平衡",
+      "risk_level": 5.5,
+      "status": "ok",
+      "positions": 15,
+      "expected_return": 0.00222,
+      "cvar95": 0.09,
+      "volatility": 0.131513,
+      "turnover": 0.4278,
+      "cost_estimate": 0.00099,
+      "cash_weight": 0.5722,
+      "top3_weight": 0.1027,
+      "hhi": 0.0126,
+      "gross_exposure": 0.4278,
+      "mode": null
+    },
+    {
+      "label": "进取",
+      "risk_level": 7.75,
+      "status": "ok",
+      "positions": 10,
+      "expected_return": 0.003418,
+      "cvar95": 0.13,
+      "volatility": 0.190294,
+      "turnover": 0.5538,
+      "cost_estimate": 0.001282,
+      "cash_weight": 0.4462,
+      "top3_weight": 0.195,
+      "hhi": 0.0312,
+      "gross_exposure": 0.5538,
+      "mode": null
+    },
+    {
+      "label": "激进",
+      "risk_level": 10.0,
+      "status": "ok",
+      "positions": 6,
+      "expected_return": 0.007347,
+      "cvar95": 0.18,
+      "volatility": 0.265276,
+      "turnover": 0.9477,
+      "cost_estimate": 0.002194,
+      "cash_weight": 0.0523,
+      "top3_weight": 0.5213,
+      "hhi": 0.1527,
+      "gross_exposure": 0.9477,
+      "mode": null
+    }
+  ],
+  "backtest_annual": [
+    {
+      "mode": "rank",
+      "risk": 1.0,
+      "annual_return": 0.094797,
+      "sharpe": 0.4639,
+      "benchmark_annual_return": 0.192401
+    },
+    {
+      "mode": "rank",
+      "risk": 5.5,
+      "annual_return": 0.190701,
+      "sharpe": 0.6727,
+      "benchmark_annual_return": 0.192401
+    }
+  ],
+  "coverage": {
+    "mode": "adaptive",
+    "samples": 507579,
+    "increments": 333,
+    "gamma": 0.25,
+    "fit_offsets": {
+      "low": 0.226267,
+      "high": 0.343337
+    },
+    "holdout_coverage": {
+      "p10_breach": 0.1024,
+      "p90_breach": 0.1027,
+      "width_mean": 0.239919,
+      "samples": 333,
+      "mode": "adaptive_causal"
+    },
+    "raw_coverage": {
+      "p10_breach": 0.1386,
+      "p90_breach": 0.1508,
+      "cross_rate": 0.0,
+      "width_mean": 0.234187,
+      "samples": 507579
+    }
+  },
+  "selected_features": [
+    "momentum_20",
+    "momentum_60",
+    "volatility_20",
+    "volatility_60",
+    "max_drawdown_60",
+    "amount_ratio_5_20",
+    "amihud_20",
+    "gap_open_5",
+    "industry_relative_momentum_20",
+    "residual_vol_20",
+    "bp_ttm",
+    "cfp_ttm",
+    "rev_growth_q",
+    "gross_margin"
+  ]
+}

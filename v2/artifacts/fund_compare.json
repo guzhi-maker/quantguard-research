@@ -1,0 +1,77 @@
+{
+  "baseline": {
+    "features": [
+      "momentum_20",
+      "momentum_60",
+      "volatility_20",
+      "volatility_60",
+      "max_drawdown_60",
+      "amount_ratio_5_20",
+      "amihud_20",
+      "gap_open_5",
+      "industry_relative_momentum_20",
+      "residual_vol_20"
+    ],
+    "fundamental_factors": [],
+    "ic_mean": 0.0535,
+    "ic_ir": 1.796,
+    "win_rate": null,
+    "indep_ic": 0.0444,
+    "indep_n": null,
+    "top_excess": 0.00727,
+    "coverage_low": 0.1008,
+    "coverage_high": 0.1012,
+    "elapsed_s": 910.0
+  },
+  "extended": {
+    "features": [
+      "momentum_20",
+      "momentum_60",
+      "volatility_20",
+      "volatility_60",
+      "max_drawdown_60",
+      "amount_ratio_5_20",
+      "amihud_20",
+      "gap_open_5",
+      "industry_relative_momentum_20",
+      "residual_vol_20",
+      "bp_ttm",
+      "cfp_ttm",
+      "rev_growth_q",
+      "gross_margin"
+    ],
+    "ic_mean": 0.0762,
+    "ic_ir": 1.971,
+    "indep_ic": 0.0841,
+    "top_excess": 0.006092,
+    "coverage_low": 0.1024,
+    "coverage_high": 0.1027,
+    "elapsed_s": 750.8
+  },
+  "baseline_same_window": {
+    "features": [
+      "momentum_20",
+      "momentum_60",
+      "volatility_20",
+      "volatility_60",
+      "max_drawdown_60",
+      "amount_ratio_5_20",
+      "amihud_20",
+      "gap_open_5",
+      "industry_relative_momentum_20",
+      "residual_vol_20"
+    ],
+    "window": [
+      "2024-07-09",
+      "2026-10-23"
+    ],
+    "ic_mean": 0.0686,
+    "ic_ir": 1.858,
+    "indep_ic": 0.077,
+    "indep_n": 28,
+    "top_excess": 0.006892,
+    "coverage_low": 0.1024,
+    "coverage_high": 0.1028,
+    "elapsed_s": 609.2
+  }
+}

@@ -321,7 +321,7 @@ def fetch_financials(
         ),
         sort_columns="REPORT_DATE",
         sort_types="-1",
-        page_size=60,
+        page_size=30,
         max_pages=4,
     )
     items = []
@@ -374,7 +374,7 @@ def fetch_share_capital(
         ),
         sort_columns="END_DATE",
         sort_types="-1",
-        page_size=60,
+        page_size=30,
         max_pages=4,
     )
     items = []
@@ -415,7 +415,7 @@ def fetch_dividends(
             ),
             sort_columns="REPORT_DATE",
             sort_types="-1",
-            page_size=60,
+            page_size=30,
             max_pages=4,
         )
     except FundamentalDataError as exc:

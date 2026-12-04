@@ -11,7 +11,7 @@
 v2/
 ├── cli.py                     # 命令行入口（run / backtest / experiment / grid / ladder）
 ├── conftest.py                # pytest 路径引导
-├── research/                  # 建模与分析代码（14 个模块）
+├── research/                  # 建模、情绪、风格与组合模块
 ├── tests/                     # 45 项验收测试（研究、API、AI 情绪、执行约束）
 ├── docs/
 │   ├── usage.md               # 使用说明（简明版）
@@ -20,6 +20,8 @@ v2/
 │   ├── final-model-validation.md # 当前快照的模型、情绪特征与样本外回测
 │   ├── summary.md             # 模型与分析总结
 │   ├── model-report.md        # 模型构建思路报告（含消融对照）
+│   ├── model-details.md       # 模型全细节：预处理、变量选择、调参依据
+│   ├── code-map.md            # 每个模块、每个函数在干什么
 │   └── workflow.md            # 设计与迭代记录（含验收口径）
 └── artifacts/                 # 复跑结果 JSON（供核对，非代码）
 ```
@@ -59,6 +61,9 @@ python v2/cli.py backtest --horizon 2 --risks 5.5 --modes rank --seeds 1 --capit
 情绪特征按 `as_of` 严格向后生效，不用今天的新闻回填历史。历史月份缺少可追溯新闻时，
 报告只依据当时可见的行情事实，因此历史情绪覆盖率较低，不能把在线资讯效果直接外推到回测。
 
+特征集保留两套可复现口径：默认 `whitelist` 使用 10 个价量代表 + 14 个标准多因子，并在有情绪记录时加入 2 个 AI 0/1 特征；
+`extended` 则使用 10 个价量代表 + 4 个经 IC/相关性筛出的基本面代表，用于同窗口消融。正式汇报结果是默认 26 特征口径。
+
 第 2 步预期看到（`RAW-20261119-124359-05EA7E` 快照）：
 
 当前快照 `RAW-20261110-225213-E359DC` 的关键结果：
@@ -75,16 +80,18 @@ python v2/cli.py backtest --horizon 2 --risks 5.5 --modes rank --seeds 1 --capit
 
 ---
 
-## 报告文档
+## 报告与文档
 
 | 文件 | 内容 | 适合 |
 | --- | --- | --- |
 | [01-使用说明与模拟报告](docs/reports/01-usage-and-simulation.md) | 安装、采集、参数、一次完整模拟与逐项解读 | 验收者、第一次使用 |
 | [02-构建思路与过程报告](docs/reports/02-construction-process.md) | 数据扩容、特征与模型取舍、消融、负面结果 | 老师、答辩 |
-| [03-PPT 呈现建议](docs/reports/03-ppt-plan.md) | 14 页结构、讲稿节奏、预置问答、视觉建议 | 做课堂展示 |
+| [03-PPT 思路稿](docs/reports/03-ppt-plan.md) | 基本面变量选择与模型构建研究思路；最终版见 05 | 答辩准备与过程追溯 |
 | [04-空仓投资者使用报告](docs/reports/04-investor-journey.md) | 以空仓用户视角走完整流程，含 AI 简报与真实感受 | 站在用户侧审视产品 |
 | [05-PPT 最终交接包](docs/reports/05-final-ppt-handoff.md) | 19 页结构、逐页文案、讲稿与图表对应表 | 负责 PPT 的同学 |
 | [06-成本收益评估](docs/reports/06-cost-benefit-evaluation.md) | 实测量化口径、六组敏感性回测与口径边界 | 答辩与追问 |
+| [模型全细节说明](docs/model-details.md) | 数据预处理、变量选择、超参数与调参依据、验证与已知局限 | 想复现或审查模型的人 |
+| [代码地图](docs/code-map.md) | 每个模块、每个函数在干什么 | 读代码前先看这个 |
 
 ## 图表重建
 
