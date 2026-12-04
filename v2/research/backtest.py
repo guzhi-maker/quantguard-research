@@ -18,6 +18,8 @@ from config.settings import CostConfig
 from research import panel as panel_mod
 from research import portfolio as portfolio_mod
 from research import preferences as preferences_mod
+from research import sentiment as sentiment_mod
+from research import style as style_mod
 
 SHRINK = 0.35
 EXPECTED_CLIP = 0.20
@@ -77,43 +79,15 @@ def _expected_from_scores(scores: pd.DataFrame, days: int, tradable: pd.Series |
 
 
 def _apply_buffer(
-    target: pd.Series,
-    previous: pd.Series,
-    scores: pd.Series,
-    held_since: dict[str, pd.Timestamp],
-    date: pd.Timestamp,
-    days: int,
-    entry_pct: float = 0.20,
-    exit_pct: float = 0.50,
-    min_hold_days: int | None = None,
 ) -> pd.Series:
-    """换手缓冲：只在排名足够好时买入，跌出更宽的区间才卖出。
+    """换手缓冲已下沉到 portfolio._buffer_selection。
 
-    这是把"信号变化"和"实际交易"解耦的标准做法，可以显著降低无谓换手。
+    旧实现把"保留的旧仓"和"新买入"取并集后重新归一化，导致持仓数
+    每期膨胀（配置 15 只、实际 71 只）。现在缓冲只决定名单，不拼权重。
     """
-    if scores.empty:
-        return target
-    rank = scores.rank(pct=True, method="average")
-    min_hold = int(min_hold_days if min_hold_days is not None else max(5, days // 2))
-
-    keep = []
-    for symbol, weight in previous[previous > 0].items():
-        age = (date - held_since.get(str(symbol), date)).days if symbol in held_since else 0
-        score_rank = float(rank.get(symbol, 1.0))
-        if age < min_hold or score_rank >= exit_pct:
-            keep.append(symbol)
-    buys = [symbol for symbol in target.index if float(rank.get(symbol, 0.0)) >= entry_pct]
-
-    universe = list(dict.fromkeys([*keep, *buys]))
-    if not universe:
-        return previous
-    combined = target.reindex(universe)
-    fallback = previous.reindex(universe)
-    combined = combined.where(combined.notna(), fallback).fillna(0.0)
-    total = float(combined.sum())
-    if total <= 0:
-        return previous
-    return (combined / total) * float(target.sum())
+    raise NotImplementedError(
+        "换手缓冲已迁移到 portfolio._buffer_selection，请改用 build_portfolio(rank=...)"
+    )
 
 
 def _drift_weights(weights: pd.Series, returns: pd.Series) -> pd.Series:
@@ -124,6 +98,55 @@ def _drift_weights(weights: pd.Series, returns: pd.Series) -> pd.Series:
     if total <= 0:
         return weights
     return gross / total
+
+def _trade_cost(
+    target_values: pd.Series,
+    current_values: pd.Series,
+    costs: CostConfig,
+) -> tuple[float, float]:
+    """按实际买卖金额计费，包含最低佣金、印花税、过户费和滑点。"""
+    universe = target_values.index.union(current_values.index)
+    delta = target_values.reindex(universe).fillna(0.0) - current_values.reindex(universe).fillna(0.0)
+    buy = delta.clip(lower=0.0)
+    sell = -delta.clip(upper=0.0)
+    positive_buy = buy[buy > 1e-9]
+    positive_sell = sell[sell > 1e-9]
+    buy_cost = sum(
+        max(float(costs.min_commission), float(value) * float(costs.commission_rate))
+        + float(value) * (float(costs.transfer_fee_rate) + float(costs.slippage_rate))
+        for value in positive_buy
+    )
+    sell_cost = sum(
+        max(float(costs.min_commission), float(value) * float(costs.commission_rate))
+        + float(value)
+        * (
+            float(costs.transfer_fee_rate)
+            + float(costs.slippage_rate)
+            + float(costs.stamp_tax_rate)
+        )
+        for value in positive_sell
+    )
+    return float((positive_buy.sum() + positive_sell.sum())), float(buy_cost + sell_cost)
+
+def _lot_target(
+    target: pd.Series,
+    prices: pd.Series,
+    equity: float,
+    preference,
+    costs: CostConfig,
+) -> pd.Series:
+    """把目标权重换成 A 股整手可成交权重；买不起的标的不建仓。"""
+    if equity <= 0 or target.empty:
+        return pd.Series(dtype=float)
+    plan = portfolio_mod.allocate_lots(
+        target,
+        prices,
+        capital=equity,
+        costs=costs,
+        cash_buffer=0.0,
+        max_weight=portfolio_mod.effective_single_cap(preference),
+    )
+    return plan.weights
 
 
 def run_portfolio_backtest(
@@ -138,6 +161,12 @@ def run_portfolio_backtest(
     use_buffer: bool = True,
     entry_pct: float = 0.20,
     exit_pct: float = 0.50,
+    beta: pd.DataFrame | None = None,
+    size: pd.DataFrame | None = None,
+    neutral_style: bool = False,
+    run_id: str | None = None,
+    sentiment_bias: float = 0.015,
+    use_lots: bool = True,
 ) -> BacktestResult:
     """在给定打分面板上做一次组合层回测。"""
     costs = costs or CostConfig()
@@ -170,10 +199,32 @@ def run_portfolio_backtest(
         if tradable is not None and date in tradable.index:
             mask = tradable.loc[date]
         expected = _expected_from_scores(frame, days, mask)
+        if neutral_style and (beta is not None or size is not None or industries is not None):
+            stamps = pd.Timestamp(date)
+            beta_row = beta.loc[stamps] if beta is not None and stamps in beta.index else None
+            size_row = size.loc[stamps] if size is not None and stamps in size.index else None
+            expected = style_mod.residualize(
+                expected, beta=beta_row, size=size_row, industry=industries
+            ).dropna()
+            if mask is not None:
+                allowed = mask.reindex(expected.index).fillna(False)
+                expected = expected[allowed]
+        if run_id and not expected.empty:
+            latest = sentiment_mod.load_latest(run_id, date)
+            if not latest.empty:
+                adjustment, covered = sentiment_mod.bias_series(
+                    latest, expected.index, sentiment_bias
+                )
+                if covered.any():
+                    expected = (expected + adjustment).clip(-EXPECTED_CLIP, EXPECTED_CLIP)
         if expected.empty:
             return current
         prices = close.loc[date] if date in close.index else pd.Series(dtype=float)
         history_scenarios = _scenarios(returns, date)
+        previous = current.reindex(close.columns).fillna(0.0)
+        rank_series = None
+        if use_buffer and "P50" in frame.columns:
+            rank_series = frame.set_index("symbol")["P50"].rank(pct=True, method="average")
         portfolio = portfolio_mod.build_portfolio(
             expected,
             history_scenarios,
@@ -184,23 +235,37 @@ def run_portfolio_backtest(
             capital=capital,
             industries=industries,
             costs=costs,
-            previous=current.reindex(close.columns).fillna(0.0),
+            previous=previous,
             baseline=history_scenarios.mean(axis=1),
+            rank=rank_series,
+            entry_pct=entry_pct,
+            exit_pct=exit_pct,
+            min_hold_days=max(5, days // 2),
+            date=date,
+            held_since=held_since,
         )
         target = portfolio.weights.reindex(close.columns).fillna(0.0)
-        if use_buffer:
-            target = _apply_buffer(
-                target,
-                current.reindex(close.columns).fillna(0.0),
-                frame.set_index("symbol")["P50"],
-                held_since,
-                date,
-                days,
-                entry_pct=entry_pct,
-                exit_pct=exit_pct,
+        # 缓冲已在 build_portfolio 内完成，这里只做最终对齐
+        equity = max(0.0, float(nav[-1]) * float(capital))
+        if use_lots and equity > 0:
+            target = _lot_target(target, prices, equity, preference, costs).reindex(
+                close.columns
+            ).fillna(0.0)
+            current_values = current.reindex(close.columns).fillna(0.0) * equity
+            target_values = target * equity
+            turnover_value, cost_value = _trade_cost(
+                target_values, current_values, costs
             )
-        turnover = float((target - current.reindex(close.columns).fillna(0.0)).abs().sum())
-        cost = turnover * costs.round_trip_rate()
+            turnover = turnover_value / equity
+            cost = cost_value / equity
+            # 成交费用从账户权益扣除，目标权重按扣费后的权益重新标定。
+            if cost_value < equity:
+                target = target * (equity / (equity - cost_value))
+                if float(target.sum()) > 1.0:
+                    target = target / float(target.sum())
+        else:
+            turnover = float((target - current.reindex(close.columns).fillna(0.0)).abs().sum())
+            cost = turnover * costs.round_trip_rate()
         nav[-1] = nav[-1] * (1.0 - cost)
         for symbol in target[target > 0].index:
             held_since.setdefault(str(symbol), date)
@@ -212,9 +277,11 @@ def run_portfolio_backtest(
                 "date": str(pd.Timestamp(date).date()),
                 "positions": int((target > 0).sum()),
                 "gross_exposure": round(float(target.sum()), 4),
+                "cash_weight": round(max(0.0, 1.0 - float(target.sum())), 4),
                 "turnover": round(turnover, 4),
                 "cost": round(cost, 6),
                 "mode": mode,
+                "lot_aware": bool(use_lots),
             }
         )
         return target
@@ -293,13 +360,27 @@ def run_ladder_backtest(
     industries: pd.Series | None = None,
     modes: tuple[str, ...] = ("optimize",),
     use_buffer: bool = True,
+    capital: float = 1_000_000.0,
+    beta: pd.DataFrame | None = None,
+    size: pd.DataFrame | None = None,
+    neutral_style: bool = False,
+    run_id: str | None = None,
+    sentiment_bias: float = 0.015,
+    use_lots: bool = True,
+    costs: CostConfig | None = None,
 ) -> dict:
     """对多档风险与多种组合模式做组合层回测对比。"""
     rows = []
     curves = {}
+    rebalances = {}
     for mode in modes:
         for risk in risk_levels:
-            preference = preferences_mod.resolve(risk, horizon)
+            base = preferences_mod.resolve(risk, horizon)
+            capital_limit = preferences_mod.capital_position_limit(capital)
+            positions = int(base.risk["positions"])
+            if capital_limit is not None:
+                positions = min(positions, capital_limit)
+            preference = preferences_mod.resolve(risk, horizon, positions=positions)
             result = run_portfolio_backtest(
                 scores,
                 close,
@@ -307,19 +388,29 @@ def run_ladder_backtest(
                 tradable=tradable,
                 industries=industries,
                 mode=mode,
+                capital=capital,
                 use_buffer=use_buffer,
+                costs=costs,
+                beta=beta,
+                size=size,
+                neutral_style=neutral_style,
+                run_id=run_id,
+                sentiment_bias=sentiment_bias,
+                use_lots=use_lots,
             )
             row = {
                 "mode": mode,
                 "risk": risk,
                 "tier": preference.risk["label"],
                 "buffer": use_buffer,
+                "lot_aware": use_lots,
                 **result.metrics,
             }
             rows.append(row)
             curves[f"{mode}_R{risk:g}"] = result.nav
+            rebalances[f"{mode}_R{risk:g}"] = result.rebalances
     table = pd.DataFrame(rows)
-    return {"table": table, "curves": curves}
+    return {"table": table, "curves": curves, "rebalances": rebalances}
 
 
 def buy_and_hold_benchmark(close: pd.DataFrame) -> pd.Series:

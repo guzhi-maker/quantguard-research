@@ -22,6 +22,13 @@
     failed: "失败",
   };
 
+  const SERIES_COLORS = {
+    "rank_R5.5": "#6b7e77",
+    "rank_R7": "#a8671a",
+    "rank_R8.5": "#0b6255",
+    "rank_R10": "#386a83",
+  };
+
   const state = { jobId: null, timer: null, result: null, running: false };
 
   function fmtInt(value) {
@@ -113,6 +120,33 @@
       hint.textContent = "共 " + data.items.length + " 份快照，默认选最新";
     } catch (error) {
       hint.textContent = "快照读取失败：" + error.message;
+    }
+  }
+
+  async function loadValidation() {
+
+    const section = $("#v2Validation");
+    try {
+      const data = await api("/api/v2/validation");
+      if (!data.available || !(data.table || []).length) {
+        section.hidden = true;
+        return;
+      }
+      const coverage = data.coverage || {};
+      const backtest = data.backtest || {};
+      $("#v2ValidationMeta").textContent =
+        (backtest.start || coverage.start || "—") + " ~ " + (backtest.end || coverage.end || "—") +
+        " · " + fmtInt(coverage.dates) + " 次调仓 · " + fmtInt(coverage.refits) + " 次滚动重训";
+      renderHero(data);
+      renderEquityChart(data.curve || {}, data.table || []);
+      renderRiskChart(data.table || []);
+      renderSignalMetrics(data.research || {});
+      renderSentimentChart((data.research || {}).sentiment_history || {});
+      renderMethodFacts(data);
+      renderValidationTable(data.table || []);
+      section.hidden = false;
+    } catch (error) {
+      section.hidden = true;
     }
   }
 
@@ -268,68 +302,74 @@
       "</tbody>";
   }
 
+  function fmtMoney(value) {
+    if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
+    return "¥" + Number(value).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+  }
+
+  function sentimentLabel(verdict) {
+    if (verdict === "positive") return "积极";
+    if (verdict === "negative") return "消极";
+    return "中性";
+  }
+
   function renderSelected(payload) {
     const selected = payload.selected || {};
     const summary = selected.summary || {};
-    const names = payload.names || {};
+    const execution = payload.execution || {};
+    const sentiment = payload.sentiment || {};
+    const sentimentBySymbol = {};
+    for (const item of sentiment.rows || []) sentimentBySymbol[item.symbol] = item;
     $("#v2SelectedTitle").textContent = "推荐组合 · " + (selected.label || "");
 
     $("#v2SelectedSummary").innerHTML = [
-      card("持仓数量", fmtInt(summary.positions), "现金 " + fmtPct(selected.cash_weight, 1)),
+      card("目标持仓", fmtInt(summary.positions), "现金 " + fmtPct(selected.cash_weight, 1)),
       card("预期收益/月", fmtPct(summary.expected_return), "扣费后"),
       card("CVaR", fmtPct(summary.cvar95, 1), "最差 5% 月份"),
       card("Top3 权重", fmtPct(summary.top3_weight, 1), "HHI " + Number(summary.hhi || 0).toFixed(3)),
-      card("换手成本", fmtPct(summary.cost_estimate, 2), "本次建仓"),
+      card("可执行持仓", fmtInt(execution.positions), "实际现金 " + fmtMoney(execution.cash)),
     ].join("");
 
-    const rows = (selected.rows || []).slice();
-    rows.sort((a, b) => a.rank - b.rank);
+    const rows = (selected.rows || []).slice().sort((a, b) => a.rank - b.rank);
     const body = rows
       .map((row) => {
+        const item = sentimentBySymbol[row.symbol] || {};
         return (
-          "<tr><td>" +
-          row.rank +
-          "</td><td>" +
-          esc(row.symbol) +
-          "</td><td>" +
-          esc(row.name || "—") +
-          "</td><td>" +
-          esc(row.industry || "—") +
-          "</td><td>" +
-          fmtPct(row.weight, 2) +
-          "</td><td>" +
-          fmtPct(row.expected, 2) +
-          "</td></tr>"
+          "<tr><td>" + row.rank +
+          "</td><td>" + esc(row.symbol) +
+          "</td><td>" + esc(row.name || "—") +
+          "</td><td>" + esc(row.industry || "—") +
+          "</td><td>" + fmtPct(row.weight, 2) +
+          "</td><td>" + fmtPct(row.exec_weight, 2) +
+          "</td><td>" + fmtInt(row.lots) +
+          "</td><td>" + fmtMoney(row.value) +
+          "</td><td>" + fmtMoney(row.fee) +
+          "</td><td><span class=\"v2-verdict " + esc(item.verdict || "neutral") +
+          "\">" + esc(sentimentLabel(item.verdict)) + (item.indicator === 1 ? " · 1" : " · 0") + "</span></td>"
         );
       })
       .join("");
     $("#v2Selected").innerHTML =
-      "<thead><tr><th>#</th><th>代码</th><th>名称</th><th>行业</th><th>建议权重</th><th>预期/20日</th></tr></thead><tbody>" +
+      "<thead><tr><th>#</th><th>代码</th><th>名称</th><th>行业</th><th>建议权重</th><th>可执行权重</th><th>手数</th><th>金额</th><th>费用</th><th>AI 指示</th></tr></thead><tbody>" +
       body +
       "</tbody>";
 
-    const lots = selected.lots || {};
+    $("#v2Execution").innerHTML = [
+      card("本金", fmtMoney(execution.capital), "按 100 股整手"),
+      card("成交金额", fmtMoney(execution.invested), fmtPct((execution.invested || 0) / Math.max(1, execution.capital || 1), 1)),
+      card("剩余现金", fmtMoney(execution.cash), fmtPct(execution.cash_weight, 1)),
+      card("买入费用", fmtMoney(execution.fees_total), "佣金 + 过户 + 滑点"),
+    ].join("");
+
     const lotBody = rows
-      .map((row) => {
-        const lot = lots[row.symbol];
-        const lotText = lot === undefined ? "—" : lot === 0 ? "买不起一手" : lot + " 手";
-        return (
-          "<tr><td>" +
-          row.rank +
-          "</td><td>" +
-          esc(row.symbol) +
-          "</td><td>" +
-          fmtPct(row.weight, 2) +
-          "</td><td>" +
-          esc(lotText) +
-          "</td></tr>"
-        );
-      })
+      .map((row) =>
+        "<tr><td>" + row.rank + "</td><td>" + esc(row.symbol) + "</td><td>" +
+        fmtPct(row.weight, 2) + "</td><td>" + fmtPct(row.exec_weight, 2) + "</td><td>" +
+        fmtInt(row.lots) + " 手</td><td>" + fmtMoney(row.value) + "</td><td>" + fmtMoney(row.fee) + "</td></tr>"
+      )
       .join("");
     $("#v2SelectedLots").innerHTML =
-      "<thead><tr><th>#</th><th>代码</th><th>建议权重</th><th>整手参考</th></tr></thead><tbody>" +
-      lotBody +
-      "</tbody>";
+      "<thead><tr><th>#</th><th>代码</th><th>建议权重</th><th>可执行权重</th><th>手数</th><th>金额</th><th>费用</th></tr></thead><tbody>" + lotBody + "</tbody>";
   }
 
   function renderPartial(payload) {
@@ -450,6 +490,54 @@
       "</tbody>";
   }
 
+  function renderSentiment(payload) {
+    const sentiment = payload.sentiment || {};
+    const history = sentiment.history || {};
+    const records = history.records || sentiment.records || 0;
+    $("#v2SentimentMeta").textContent = records
+      ? "首次调用生成研究报告，第二次仅输出积极/消极/中性；模型特征为 " +
+        ((sentiment.training_features || []).join(" / ") || "llm_positive / llm_negative") +
+        "，最终偏置 " + (sentiment.bias_bp || 0) +
+        " bp。" + (sentiment.bias_rule || "")
+      : "当前快照还没有 AI 情绪记录。先运行 sentiment 命令生成报告和分类。";
+    $("#v2SentimentSummary").innerHTML = [
+      card("情绪记录", fmtInt(records), (history.symbols || 0) + " 只 · " + (history.dates || 0) + " 个日期"),
+      card("特征覆盖", fmtPct(history.feature_coverage, 2), "积极 / 消极样本 " + fmtPct(history.positive_rate, 2) + " / " + fmtPct(history.negative_rate, 2)),
+      card("积极 / 消极", fmtInt(sentiment.positive_count) + " / " + fmtInt(sentiment.negative_count), "中性 " + fmtInt(sentiment.neutral_count)),
+      card("最终偏置", (sentiment.bias_bp >= 0 ? "+" : "") + fmtInt(sentiment.bias_bp) + " bp", sentiment.applied ? "已应用" : "本次未触发"),
+    ].join("");
+
+    const rows = sentiment.rows || [];
+    if (!rows.length) {
+      $("#v2Sentiment").innerHTML = '<tbody><tr><td colspan="9">没有可展示的股票级情绪记录。</td></tr></tbody>';
+      return;
+    }
+    const body = rows
+      .map((row) =>
+        "<tr><td>" + esc(row.symbol) + "</td><td>" + esc(row.name || "—") + "</td>" +
+        "<td><span class=\"v2-verdict " + esc(row.verdict) + "\">" + esc(sentimentLabel(row.verdict)) + "</span></td>" +
+        "<td>" + (row.verdict === "positive" ? "1" : "0") + "</td><td>" + (row.verdict === "negative" ? "1" : "0") + "</td>" +
+        "<td>" + Number(row.confidence || 0).toFixed(2) + "</td>" +
+        "<td>" + esc(row.as_of || "—") + "</td><td>" + esc(row.reason || "—") + "</td>" +
+        "<td><details class=\"v2-report\"><summary>查看</summary><p>" + esc(row.report || "—") + "</p></details></td></tr>"
+      )
+      .join("");
+    $("#v2Sentiment").innerHTML =
+      "<thead><tr><th>代码</th><th>名称</th><th>三分类</th><th>积极 0/1</th><th>消极 0/1</th><th>置信度</th><th>报告日</th><th>判定理由</th><th>研究报告</th></tr></thead><tbody>" + body + "</tbody>";
+  }
+
+  function renderStyle(payload) {
+    const style = payload.style || {};
+    const neutral = (payload.evidence || {}).data_quality || {};
+    const report = neutral.style_neutral || {};
+    $("#v2Style").innerHTML = [
+      card("Beta 加权", style.beta_weighted, "全池中位 " + (style.beta_universe_median ?? "—")),
+      card("对数市值", style.ln_size_weighted, "全池中位 " + (style.ln_size_universe_median ?? "—")),
+      card("中性化处理", report.applied ? "已启用" : "未触发", "排序相关 " + (report.rank_correlation ?? "—")),
+      card("风格换名", fmtInt(report.changed_names), "排名变化超过 10 个百分点"),
+    ].join("");
+  }
+
   function renderEvidence(payload) {
     const size = payload.evidence_size || {};
     const report = payload.report;
@@ -478,9 +566,11 @@
     renderChecks(payload);
     renderLadder(payload);
     renderSelected(payload);
+    renderSentiment(payload);
     renderPartial(payload);
     renderDiagnosis(payload);
     renderAdvice(payload);
+    renderStyle(payload);
     renderEvidence(payload);
     $("#v2Result").hidden = false;
   }
@@ -501,6 +591,8 @@
   }
 
   function bind() {
+    refreshPositionOptions();
+    $("#v2Capital").addEventListener("input", refreshPositionOptions);
     $("#v2Form").addEventListener("submit", submit);
     $("#v2Risk").addEventListener("input", (event) => {
       const value = Number(event.target.value);
@@ -512,4 +604,302 @@
 
   bind();
   loadSnapshots();
+  loadValidation();
+  function clamp(value, low, high) {
+    return Math.max(low, Math.min(high, value));
+  }
+
+  function monthLabel(date) {
+    return String(date || "").slice(0, 7).replace("-", ".");
+  }
+
+  function svgText(x, y, text, options) {
+    const opts = options || {};
+    return (
+      '<text x="' + x + '" y="' + y + '" text-anchor="' + (opts.anchor || "start") +
+      '" dominant-baseline="' + (opts.baseline || "middle") + '" fill="' + (opts.fill || "#66736f") +
+      '" font-size="' + (opts.size || 10.5) + '" font-weight="' + (opts.weight || 400) + '">' +
+      esc(text) + "</text>"
+    );
+  }
+
+  function maxAffordablePositions(capital) {
+    const value = Number(capital);
+    if (!Number.isFinite(value) || value <= 0) return 10;
+    return Math.max(3, Math.min(50, Math.floor(value / 5000)));
+  }
+
+  function refreshPositionOptions() {
+    const select = $("#v2Positions");
+    const capital = Number($("#v2Capital").value || 0);
+    const cap = maxAffordablePositions(capital);
+    const candidates = cap >= 6 ? [6, 8, 10, 15, 20, 25, 30, 50] : [3];
+    const available = candidates.filter((count) => count <= cap);
+    const previous = select.value || "0";
+    select.innerHTML = '<option value="0">自动 · 风险与整手约束</option>';
+    for (const count of available) {
+      const option = document.createElement("option");
+      option.value = String(count);
+      option.textContent = count + " 只";
+      select.appendChild(option);
+    }
+    select.value = available.map(String).includes(previous) ? previous : "0";
+    $("#v2PositionsHint").textContent =
+      "当前资金最多 " + cap + " 只；按每只至少约 ¥5,000 估算整手空间";
+  }
+
+  function renderHero(data) {
+    const rows = data.table || [];
+    const research = data.research || {};
+    const metrics = research.metrics || {};
+    const rankIc = metrics.rank_ic || {};
+    const history = research.sentiment_history || {};
+    const panel = research.panel || {};
+    const coverage = data.coverage || {};
+    const best = rows.reduce((current, row) =>
+      Number(row.annual_return) > Number(current.annual_return) ? row : current, rows[0] || {});
+    const fact = (label, value, sub) =>
+      '<div class="v2-fact"><span>' + esc(label) + '</span><strong>' + esc(value) +
+      '</strong><small>' + esc(sub) + '</small></div>';
+    $("#v2HeroFacts").innerHTML = [
+      fact("最优年化", fmtPct(best.annual_return), "R" + Number(best.risk || 0).toFixed(1) + " · " + (best.tier || "—")),
+      fact("年化超额", fmtPct(best.excess_annual_return), "基准 " + fmtPct(best.benchmark_annual_return)),
+      fact("Sharpe", Number(best.sharpe || 0).toFixed(2), "波动 " + fmtPct(best.annual_volatility)),
+      fact("最大回撤", fmtPct(best.max_drawdown), "成本拖累 " + fmtPct(best.cost_drag_annual)),
+      fact("Rank IC", Number(rankIc.ic_mean || 0).toFixed(4), "ICIR " + Number(rankIc.ic_ir || 0).toFixed(2)),
+      fact("AI 研究报告", fmtInt(history.records), (history.symbols || 0) + " 只 · " + (history.dates || 0) + " 个截面"),
+    ].join("");
+    $("#v2DatasetHeadline").textContent = research.run_id || "—";
+    $("#v2DatasetMeta").textContent = [
+      fmtInt(panel.symbols || 0) + " 只股票",
+      fmtInt(panel.rows || coverage.rows || 0) + " 行行情",
+      fmtInt(panel.dates || 0) + " 个交易日",
+      (panel.start || coverage.start || "—") + " ~ " + (panel.end || coverage.end || "—"),
+    ].join(" · ");
+  }
+
+  function renderEquityChart(curve, table) {
+    const host = $("#v2EquityChart");
+    const dates = (curve || {}).dates || [];
+    const byKey = new Map((table || []).map((row) => ["rank_R" + String(Number(row.risk)), row]));
+    const series = ((curve || {}).series || []).map((item, index) => {
+      const row = byKey.get(item.key) || {};
+      return {
+        ...item,
+        label: row.risk ? "R" + Number(row.risk).toFixed(1) + " " + (row.tier || "") : item.key,
+        color: SERIES_COLORS[item.key] || ["#0b6255", "#a8671a", "#386a83", "#8a6254"][index % 4],
+      };
+    }).filter((item) => (item.values || []).some((value) => Number.isFinite(value)));
+    if (!dates.length || !series.length) {
+      host.innerHTML = '<div class="v2-fact-empty">没有可展示的净值曲线。</div>';
+      return;
+    }
+    const allValues = series.flatMap((item) => item.values).filter((value) => Number.isFinite(value));
+    const minValue = Math.min(1, ...allValues);
+    const maxValue = Math.max(1, ...allValues);
+    const pad = Math.max(0.015, (maxValue - minValue) * 0.1);
+    const yMin = Math.max(0, Math.floor((minValue - pad) * 100) / 100);
+    const yMax = Math.ceil((maxValue + pad) * 100) / 100;
+    const width = 760;
+    const height = 330;
+    const left = 48;
+    const right = 12;
+    const top = 16;
+    const bottom = 36;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const xAt = (index) => left + (dates.length === 1 ? 0 : index / (dates.length - 1)) * plotWidth;
+    const yAt = (value) => top + (yMax - value) / Math.max(0.001, yMax - yMin) * plotHeight;
+    const grid = [];
+    for (let tick = 0; tick <= 4; tick += 1) {
+      const value = yMax - (yMax - yMin) * tick / 4;
+      const y = yAt(value);
+      grid.push('<line x1="' + left + '" y1="' + y + '" x2="' + (width - right) +
+        '" y2="' + y + '" stroke="#e4e8e3" stroke-width="1"></line>');
+      grid.push(svgText(left - 8, y, value.toFixed(2), { anchor: "end", size: 10 }));
+    }
+    const xTicks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => Math.round((dates.length - 1) * ratio));
+    const xLabels = [...new Set(xTicks)].map((index) =>
+      svgText(xAt(index), height - 15, monthLabel(dates[index]), {
+        anchor: index === 0 ? "start" : index === dates.length - 1 ? "end" : "middle",
+        size: 10,
+      })).join("");
+    const paths = series.map((item) => {
+      const path = item.values.map((value, index) =>
+        (index === 0 ? "M" : "L") + xAt(index).toFixed(2) + " " + yAt(value).toFixed(2)).join(" ");
+      const last = item.values[item.values.length - 1];
+      return '<path d="' + path + '" fill="none" stroke="' + item.color +
+        '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></path>' +
+        '<circle cx="' + xAt(dates.length - 1) + '" cy="' + yAt(last) + '" r="3" fill="' + item.color + '"></circle>';
+    }).join("");
+    const focusDots = series.map(() =>
+      '<circle class="v2-focus" r="3.5" fill="#fff" stroke-width="2" opacity="0"></circle>').join("");
+    host.innerHTML =
+      '<svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="四档风险组合滚动样本外净值曲线">' +
+      '<title>四档风险组合滚动样本外净值曲线</title>' + grid.join("") +
+      '<line x1="' + left + '" y1="' + yAt(1) + '" x2="' + (width - right) +
+      '" y2="' + yAt(1) + '" stroke="#aebbb5" stroke-dasharray="4 4"></line>' +
+      paths + xLabels +
+      '<line class="v2-guide" x1="0" y1="' + top + '" x2="0" y2="' + (height - bottom) +
+      '" stroke="#6f817a" stroke-width="1" stroke-dasharray="3 3" opacity="0"></line>' +
+      '<g class="v2-focus-dots">' + focusDots + '</g>' +
+      '<rect x="' + left + '" y="' + top + '" width="' + plotWidth + '" height="' + plotHeight +
+      '" fill="transparent"></rect></svg><div class="v2-chart-tooltip" hidden></div>';
+    $("#v2EquityLegend").innerHTML = series.map((item) => {
+      const last = item.values[item.values.length - 1];
+      return '<span style="--series-color:' + item.color + '"><i></i>' + esc(item.label) +
+        ' <b>' + fmtPct(Number(last) - 1, 1) + '</b></span>';
+    }).join("");
+    const svg = host.querySelector("svg");
+    const tooltip = host.querySelector(".v2-chart-tooltip");
+    const guide = host.querySelector(".v2-guide");
+    const dots = [...host.querySelectorAll(".v2-focus")];
+    const reset = () => {
+      tooltip.hidden = true;
+      guide.setAttribute("opacity", "0");
+      dots.forEach((dot) => dot.setAttribute("opacity", "0"));
+    };
+    svg.addEventListener("pointermove", (event) => {
+      const rect = svg.getBoundingClientRect();
+      const viewX = (event.clientX - rect.left) / Math.max(1, rect.width) * width;
+      const index = clamp(Math.round((viewX - left) / plotWidth * (dates.length - 1)), 0, dates.length - 1);
+      const x = xAt(index);
+      guide.setAttribute("x1", x);
+      guide.setAttribute("x2", x);
+      guide.setAttribute("opacity", "0.8");
+      series.forEach((item, itemIndex) => {
+        const dot = dots[itemIndex];
+        dot.setAttribute("cx", x);
+        dot.setAttribute("cy", yAt(item.values[index]));
+        dot.setAttribute("stroke", item.color);
+        dot.setAttribute("opacity", "1");
+      });
+      tooltip.innerHTML = '<strong>' + esc(dates[index]) + '</strong>' + series.map((item) =>
+        '<span>' + esc(item.label) + '<b>' + Number(item.values[index]).toFixed(3) + '</b></span>').join("");
+      const hostRect = host.getBoundingClientRect();
+      const localX = event.clientX - hostRect.left;
+      tooltip.style.left = clamp(localX + 12, 4, Math.max(4, hostRect.width - 196)) + "px";
+      tooltip.style.top = "16px";
+      tooltip.hidden = false;
+    });
+    svg.addEventListener("pointerleave", reset);
+    $("#v2CurveRange").textContent = monthLabel(dates[0]) + " - " + monthLabel(dates[dates.length - 1]);
+  }
+
+  function renderRiskChart(table) {
+    const host = $("#v2RiskChart");
+    const rows = table || [];
+    if (!rows.length) {
+      host.innerHTML = '<div class="v2-fact-empty">没有回测结果。</div>';
+      return;
+    }
+    const width = 620;
+    const height = 286;
+    const left = 104;
+    const right = 42;
+    const top = 18;
+    const bottom = 28;
+    const plotWidth = width - left - right;
+    const rowHeight = (height - top - bottom) / rows.length;
+    const maxValue = Math.max(0.1, Math.ceil(Math.max(...rows.map((row) => Number(row.annual_return) || 0)) * 10) / 10);
+    const scale = plotWidth / maxValue;
+    const grid = [];
+    for (let value = 0; value <= maxValue + 0.001; value += 0.1) {
+      const x = left + value * scale;
+      grid.push('<line x1="' + x + '" y1="' + top + '" x2="' + x + '" y2="' + (height - bottom) +
+        '" stroke="#e8ece7" stroke-width="1"></line>');
+      grid.push(svgText(x, height - 13, (value * 100).toFixed(0) + "%", { anchor: "middle", size: 9.5 }));
+    }
+    const bars = rows.map((row, index) => {
+      const y = top + index * rowHeight;
+      const annual = Number(row.annual_return) || 0;
+      const excess = Number(row.excess_annual_return) || 0;
+      const label = "R" + Number(row.risk).toFixed(1) + " " + (row.tier || "");
+      return svgText(left - 8, y + rowHeight * 0.47, label, { anchor: "end", size: 10.5, fill: "#1d2926", weight: 600 }) +
+        '<rect x="' + left + '" y="' + (y + 8) + '" width="' + annual * scale + '" height="10" fill="#0b6255"></rect>' +
+        '<rect x="' + left + '" y="' + (y + 24) + '" width="' + excess * scale + '" height="7" fill="#a8671a"></rect>' +
+        svgText(left + annual * scale + 5, y + 13, fmtPct(annual, 1), { size: 9.5, fill: "#1d2926", weight: 600 }) +
+        svgText(left + excess * scale + 5, y + 27.5, fmtPct(excess, 1), { size: 9.5 });
+    }).join("");
+    host.innerHTML = '<svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="四档风险配置的年化收益与超额收益">' +
+      '<title>四档风险配置的年化收益与超额收益</title>' + grid.join("") + bars + '</svg>';
+  }
+
+  function renderSignalMetrics(research) {
+    const metrics = (research || {}).metrics || {};
+    const rankIc = metrics.rank_ic || {};
+    const independent = metrics.independent_ic || {};
+    const calibration = metrics.calibration || {};
+    const adjusted = calibration.holdout_coverage || metrics.coverage || {};
+    const items = [
+      { label: "Rank IC", actual: rankIc.ic_mean, display: Number(rankIc.ic_mean || 0).toFixed(4), target: 0.05, max: 0.12 },
+      { label: "ICIR", actual: rankIc.ic_ir, display: Number(rankIc.ic_ir || 0).toFixed(2), target: 1, max: 2.2 },
+      { label: "IC 胜率", actual: rankIc.ic_win_rate, display: fmtPct(rankIc.ic_win_rate, 1), target: 0.55, max: 1 },
+      { label: "P10 突破", actual: adjusted.p10_breach, display: fmtPct(adjusted.p10_breach, 1), target: 0.1, max: 0.2 },
+      { label: "P90 突破", actual: adjusted.p90_breach, display: fmtPct(adjusted.p90_breach, 1), target: 0.1, max: 0.2 },
+    ];
+    $("#v2SignalMeta").textContent = fmtInt(rankIc.samples) + " 个截面 · 独立样本 " + fmtInt(independent.samples);
+    $("#v2SignalMetrics").innerHTML = items.map((item) => {
+      const width = clamp(Number(item.actual || 0) / item.max * 100, 0, 100);
+      const target = clamp(item.target / item.max * 100, 0, 100);
+      return '<div class="v2-signal-row" title="参考值 ' + item.target + '"><span>' + esc(item.label) +
+        '</span><div class="v2-signal-track"><i style="width:' + width + '%"></i><em style="left:' + target + '%"></em></div><b>' + esc(item.display) + '</b></div>';
+    }).join("");
+  }
+
+  function renderSentimentChart(history) {
+    const host = $("#v2SentimentChart");
+    const data = history || {};
+    const verdicts = data.verdicts || {};
+    const positive = Number(verdicts.positive || 0);
+    const neutral = Number(verdicts.neutral || 0);
+    const negative = Number(verdicts.negative || 0);
+    const total = Number(data.records || 0) || positive + neutral + negative;
+    $("#v2SentimentChartMeta").textContent = (data.dates || 0) + " 个截面";
+    if (!total) {
+      host.innerHTML = '<div class="v2-fact-empty">当前快照没有 AI 情绪记录。</div>';
+      return;
+    }
+    const parts = [
+      { label: "积极", count: positive, color: "#0b6255" },
+      { label: "中性", count: neutral, color: "#93a19b" },
+      { label: "消极", count: negative, color: "#a5413c" },
+    ];
+    host.innerHTML = '<div class="v2-sentiment-total"><strong>' + fmtInt(total) + '</strong><span>条分类记录</span></div>' +
+      '<div class="v2-sentiment-bar" role="img" aria-label="AI 情绪分类分布">' + parts.map((part) =>
+        '<i style="width:' + (part.count / total * 100).toFixed(2) + '%;background:' + part.color + '" title="' + part.label + ' ' + part.count + ' 条"></i>').join("") + '</div>' +
+      '<div class="v2-sentiment-legend">' + parts.map((part) =>
+        '<span><i style="background:' + part.color + '"></i>' + part.label + '<b>' + fmtInt(part.count) + ' · ' + fmtPct(part.count / total, 1) + '</b></span>').join("") + '</div>' +
+      '<p class="v2-sentiment-note">报告生成与积极/消极判断分两次调用，模型只使用 0/1 指示变量，不直接使用主观评分。</p>';
+  }
+
+  function renderMethodFacts(data) {
+    const research = data.research || {};
+    const panel = research.panel || {};
+    const model = research.model || {};
+    const coverage = data.coverage || {};
+    const rows = [
+      ["原始快照", fmtInt(panel.symbols) + " 只股票 / " + fmtInt(panel.dates) + " 个交易日"],
+      ["行情面板", fmtInt(panel.rows) + " 行日线数据"],
+      ["样本外检验", fmtInt(coverage.rows) + " 行 / " + fmtInt(coverage.dates) + " 次调仓"],
+      ["滚动重训", fmtInt(coverage.refits) + " 次，避免使用未来数据"],
+      ["模型", (model.version || "—") + " / " + fmtInt(model.selected_features) + " 个特征"],
+      ["情绪特征", "llm_positive / llm_negative"],
+    ];
+    $("#v2MethodFacts").innerHTML = rows.map((row) =>
+      '<div class="v2-method-row"><span>' + esc(row[0]) + '</span><b>' + esc(row[1]) + '</b></div>').join("");
+  }
+
+  function renderValidationTable(table) {
+    const body = (table || []).map((row) =>
+      "<tr><td>" + esc(row.tier) + "</td><td>" + Number(row.risk).toFixed(1) +
+      "</td><td>" + fmtPct(row.annual_return) + "</td><td>" + fmtPct(row.annual_volatility) +
+      "</td><td>" + Number(row.sharpe || 0).toFixed(2) + "</td><td>" + fmtPct(row.max_drawdown) +
+      "</td><td>" + fmtPct(row.excess_annual_return) + "</td><td>" + fmtPct(row.cost_drag_annual) +
+      "</td><td>" + (row.lot_aware ? "整手" : "连续权重") + "</td></tr>");
+    $("#v2ValidationTable").innerHTML =
+      "<thead><tr><th>档位</th><th>风险</th><th>年化</th><th>年化波动</th><th>Sharpe</th><th>最大回撤</th><th>超额年化</th><th>成本拖累</th><th>成交口径</th></tr></thead><tbody>" +
+      body.join("") + "</tbody>";
+  }
 })();
+

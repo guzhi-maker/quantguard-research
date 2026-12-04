@@ -12,6 +12,7 @@ from typing import Any
 
 from data_agent.agent import DeepSeekClient
 from data_agent.factor_panel import (
+    factor_analytics_for_api,
     factor_file,
     factor_sample,
     factor_summary_for_api,
@@ -31,6 +32,83 @@ from data_agent.risk_service import RiskAnalysisService
 from data_agent.service import CollectorService
 from data_agent.store import VIEWS
 from data_agent import v2_api
+
+
+def _downsample_validation_curve(curves: dict, max_points: int = 220) -> dict:
+    """返回按日期对齐、可序列化的净值序列，避免把逐日原始曲线直接塞进页面。"""
+    dates = sorted(
+        {str(date) for series in curves.values() for date in series.keys()}
+    )
+    if not dates:
+        return {"dates": [], "series": []}
+    stride = max(1, (len(dates) + max_points - 1) // max_points)
+    indices = list(range(0, len(dates), stride))
+    if indices[-1] != len(dates) - 1:
+        indices.append(len(dates) - 1)
+    picked_dates = [dates[index] for index in indices]
+    aligned: list[dict] = []
+    for key, points in curves.items():
+        last_value = None
+        values = []
+        for date in picked_dates:
+            value = points.get(date)
+            if value is None:
+                value = last_value
+            else:
+                last_value = value
+            values.append(round(float(value), 6) if value is not None else None)
+        aligned.append({"key": key, "values": values})
+    return {"dates": picked_dates, "series": aligned}
+
+
+def _load_v2_validation_payload(root: Path) -> dict:
+    path = root / "reports" / "v2-final-backtest-lots-50k.json"
+    if not path.exists():
+        return {"available": False}
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    curves = payload.get("curves", {})
+    curve = _downsample_validation_curve(curves)
+    curve_dates = curve.get("dates", [])
+    research: dict = {}
+    research_path = root / "reports" / "v2-final-run.json"
+    if research_path.exists():
+        run = json.loads(research_path.read_text(encoding="utf-8"))
+        metrics = run.get("metrics") or {}
+        features = run.get("features") or {}
+        model = run.get("model") or {}
+        sentiment = run.get("sentiment") or {}
+        research = {
+            "run_id": run.get("run_id"),
+            "as_of": run.get("as_of"),
+            "panel": run.get("panel") or {},
+            "model": {
+                "version": model.get("version"),
+                "backend": model.get("backend"),
+                "train_rows": model.get("train_rows"),
+                "selected_features": len(features.get("selected") or []),
+            },
+            "metrics": {
+                "coverage": metrics.get("coverage") or {},
+                "rank_ic": metrics.get("rank_ic") or {},
+                "independent_ic": metrics.get("independent_ic") or {},
+                "top_bucket": metrics.get("top_bucket") or {},
+                "calibration": metrics.get("calibration") or {},
+                "effective_sample": metrics.get("effective_sample"),
+            },
+            "sentiment_history": sentiment.get("history") or {},
+        }
+    return {
+        "available": True,
+        "horizon": payload.get("horizon"),
+        "coverage": payload.get("coverage", {}),
+        "backtest": {
+            "start": curve_dates[0] if curve_dates else None,
+            "end": curve_dates[-1] if curve_dates else None,
+        },
+        "table": payload.get("table", []),
+        "curve": curve,
+        "research": research,
+    }
 
 
 class CollectorRequestHandler(BaseHTTPRequestHandler):
@@ -182,6 +260,20 @@ class CollectorRequestHandler(BaseHTTPRequestHandler):
                             {"available": False, "raw_run_id": run_id}
                         )
                     return
+                if len(parts) == 2 and parts[1] == "analytics":
+                    days = int((query.get("days") or ["120"])[0])
+                    try:
+                        result = factor_analytics_for_api(
+                            run_id,
+                            days=days,
+                            derived_dir=self._service().derived_dir,
+                        )
+                        self._send_json(result)
+                    except FileNotFoundError:
+                        self._send_json(
+                            {"available": False, "raw_run_id": run_id}
+                        )
+                    return
                 if len(parts) == 2 and parts[1] == "factor-sample":
                     self._send_json(
                         factor_sample(
@@ -270,6 +362,10 @@ class CollectorRequestHandler(BaseHTTPRequestHandler):
             if parsed.path == "/api/v2/snapshots":
                 self._send_json({"items": v2_api.list_snapshots(limit=30)})
                 return
+            if parsed.path == "/api/v2/validation":
+                root = Path(__file__).resolve().parents[1]
+                self._send_json(_load_v2_validation_payload(root))
+                return
             if parsed.path == "/api/v2/jobs":
                 self._send_json({"items": v2_api.list_jobs(limit=12)})
                 return
@@ -356,7 +452,7 @@ class CollectorRequestHandler(BaseHTTPRequestHandler):
             return
         else:
             file_name = urllib.parse.unquote(path.lstrip("/"))
-            if file_name not in {"app.js", "styles.css", "index.html", "v2.html", "v2.js", "v2.css"}:
+            if file_name not in {"app.js", "styles.css", "data.css", "index.html", "v2.html", "v2.js", "v2.css"}:
                 raise FileNotFoundError("页面资源不存在")
             target = static_root / file_name
         if not target.exists():

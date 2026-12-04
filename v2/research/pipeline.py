@@ -16,6 +16,9 @@ from config.settings import CostConfig
 from research import advice as advice_mod
 from research import diagnosis as diagnosis_mod
 from research import evidence as evidence_mod
+from research import factor_source
+from research import sentiment as sentiment_mod
+from research import style as style_mod
 from research import features as features_mod
 from research import labels as labels_mod
 from research import meta as meta_mod
@@ -215,6 +218,36 @@ def build_inputs(
         industry=industry,
     )
     _step("特征计算完成，生成标签")
+    # 接入成员 C 要求的 24 因子面板（估值/质量/成长/杠杆/残差波动）
+    factor_frames, factor_stats = factor_source.load_wide(
+        panels.run_id, symbols=panels.symbols, dates=panels.dates
+    )
+    style_frames = {
+        name: frame
+        for name, frame in factor_frames.items()
+        if name in factor_source.STYLE_FACTORS
+    }
+    model_frames = {
+        name: frame
+        for name, frame in factor_frames.items()
+        if name not in factor_source.STYLE_FACTORS
+    }
+    if model_frames:
+        raw_features.update(
+            factor_source.align_to(model_frames, panels.dates, panels.close.columns)
+        )
+    sentiment_stats = sentiment_mod.coverage_stats(
+        panels.run_id, panels.dates, panels.close.columns
+    )
+    sentiment_matrices = sentiment_mod.indicator_matrices(
+        panels.run_id, panels.dates, panels.close.columns, missing=0.0
+    )
+    sentiment_enabled = bool(variant.get("use_sentiment", True))
+    sentiment_usable = sentiment_enabled and bool(sentiment_stats.get("records", 0)) and any(
+        (matrix > 0).to_numpy().any() for matrix in sentiment_matrices.values()
+    )
+    if sentiment_usable:
+        raw_features.update(sentiment_matrices)
     size = features_mod.size_proxy(panels.amount)
     stock_pool = features_mod.eligible_features(days, len(panels.dates))
     feature_mode = str(variant.get("feature_mode", "extended"))
@@ -223,11 +256,20 @@ def build_inputs(
     if feature_mode == "base":
         stock_pool = [name for name in stock_pool if name not in features_mod.MICRO_FEATURES]
     stock_pool, dropped_features = features_mod.drop_constant(raw_features, stock_pool)
+    if sentiment_usable:
+        # 情绪是稀疏但明确要求保留的 0/1 特征，不能按 30% 覆盖率门槛误删。
+        stock_pool.extend(sentiment_mod.SENTIMENT_FEATURES)
     if len(stock_pool) < 4:
         raise ValueError("快照历史过短，可用于当前标签期限的特征不足")
     feature_set = str(variant.get("feature_set", "whitelist"))
     if feature_set == "whitelist":
-        representatives = [name for name in features_mod.WHITELIST if name in stock_pool]
+        representatives = [
+            name
+            for name in (*features_mod.WHITELIST, *features_mod.FACTOR_WHITELIST)
+            if name in stock_pool
+        ]
+        if sentiment_usable:
+            representatives.extend(sentiment_mod.SENTIMENT_FEATURES)
         cluster_table = pd.DataFrame({"name": representatives, "cluster": 0})
         if len(representatives) < 4:
             representatives, cluster_table = features_mod.cluster_dedupe(
@@ -241,9 +283,22 @@ def build_inputs(
             panels.close,
             max_clusters=max_clusters,
         )
-    neutral = {
-        name: features_mod.neutralize(raw_features[name], industry, size) for name in representatives
-    }
+        if sentiment_usable:
+            representatives.extend(
+                feature
+                for feature in sentiment_mod.SENTIMENT_FEATURES
+                if feature not in representatives
+            )
+    neutral = {}
+    for name in representatives:
+        frame = features_mod.neutralize(raw_features[name], industry, size)
+        if name in features_mod.FACTOR_WHITELIST:
+            # 财报因子缺失（未分红/未披露）视为行业中性与规模中性，保留股票在池内
+            frame = frame.fillna(0.0)
+        if name in sentiment_mod.SENTIMENT_FEATURES:
+            # 保持两个 0/1 原始语义，不再做截面中性化。
+            frame = raw_features[name].fillna(0.0)
+        neutral[name] = frame
     label_matrix, end_dates = labels_mod.build_label_panel(
         panels.close,
         industry,
@@ -274,6 +329,10 @@ def build_inputs(
         "neutral": neutral,
         "size": size,
         "industry_stats": industry_stats,
+        "factor_stats": factor_stats,
+        "style": style_frames,
+        "sentiment_stats": sentiment_stats,
+        "sentiment_usable": sentiment_usable,
     }
 
 
@@ -322,7 +381,18 @@ def run_research(
     dropped_features = inputs["dropped_features"]
     stock_pool = inputs["stock_pool"]
     neutral = inputs["neutral"]
-    preference = preferences_mod.resolve(risk, horizon, positions=positions)
+    factor_stats = inputs.get("factor_stats") or {}
+    style_frames = inputs.get("style") or {}
+    sentiment_stats = inputs.get("sentiment_stats") or {}
+    sentiment_usable = bool(inputs.get("sentiment_usable"))
+    costs = CostConfig()
+    capital_limit = capital_position_limit(capital)
+    effective_positions = positions
+    if capital_limit is not None:
+        effective_positions = min(int(positions or capital_limit), capital_limit)
+    preference = preferences_mod.resolve(
+        risk, horizon, positions=effective_positions
+    )
     warnings_list: list[str] = []
 
     dates = np.sort(dataset["date"].unique())
@@ -532,6 +602,47 @@ def run_research(
     expected = (latest_pred["P50"] * factors * scale)
     expected = _shrink(expected).clip(-EXPECTED_CLIP, EXPECTED_CLIP)
 
+    # 风格中性化：把预测对标 Beta / 对数市值 / 行业做截面回归，取残差排序
+    style_report = {}
+    beta_row = None
+    size_row = None
+    beta_frame = style_frames.get("beta_20d")
+    size_frame = style_frames.get("ln_cap")
+    if variant.get("neutral_style", True) and (beta_frame is not None or size_frame is not None):
+        beta_row = (
+            beta_frame.loc[latest_date] if beta_frame is not None and latest_date in beta_frame.index else None
+        )
+        size_row = (
+            size_frame.loc[latest_date] if size_frame is not None and latest_date in size_frame.index else None
+        )
+        before = expected.copy()
+        adjusted = style_mod.residualize(
+            before, beta=beta_row, size=size_row, industry=industry
+        ).dropna()
+        if len(adjusted) >= 8:
+            rank_before = before.rank(pct=True)
+            rank_after = adjusted.rank(pct=True)
+            style_report = {
+                "applied": True,
+                "rank_correlation": round(float(rank_before.corr(rank_after, method="spearman")), 4),
+                "changed_names": int(((rank_before - rank_after).abs() > 0.1).sum()),
+                "styles": sorted(name for name, row in (("beta_20d", beta_row), ("ln_cap", size_row)) if row is not None),
+            }
+            expected = adjusted.clip(-EXPECTED_CLIP, EXPECTED_CLIP)
+
+    # llm_positive 已进入训练特征；这里再按三分类修正最终得分。
+    # 积极 +bias，消极 -bias，中性或缺失 0。
+    sentiment_latest = sentiment_mod.load_latest(panels.run_id, latest_date)
+    sentiment_bias = float(variant.get("sentiment_bias", 0.015))
+    sentiment_applied = False
+    if not sentiment_latest.empty:
+        adjustment, covered = sentiment_mod.bias_series(
+            sentiment_latest, expected.index, sentiment_bias
+        )
+        if covered.any():
+            expected = (expected + adjustment).clip(-EXPECTED_CLIP, EXPECTED_CLIP)
+            sentiment_applied = bool((adjustment != 0).any())
+
     latest_tradable = tradable_all.loc[latest_date] if latest_date in tradable_all.index else pd.Series(True, index=expected.index)
     latest_sellable = sellable_all.loc[latest_date] if latest_date in sellable_all.index else pd.Series(True, index=expected.index)
     prices = panels.close.loc[latest_date]
@@ -547,7 +658,7 @@ def run_research(
     # 超额基准必须来自候选全集，而不是已选中的子集
     scenario_baseline = scenarios.mean(axis=1)
 
-    preferences = preferences_mod.ladder(horizon, positions=positions)
+    preferences = preferences_mod.ladder(horizon, positions=effective_positions)
     portfolio_mode = str(variant.get("portfolio_mode", "optimize"))
     edge_ok = (ic_stats.get("ic_mean") or 0.0) >= 0.02
     if not edge_ok and portfolio_mode in {"optimize", "rank"}:
@@ -586,6 +697,25 @@ def run_research(
         portfolios, scenarios, expected, baseline=scenario_baseline
     )
     selected.lots = portfolio_mod.round_to_lots(selected.weights, prices, capital)
+    # 真正的可执行方案：整手取整 + 最低佣金 + 剩余现金逐手补仓
+    execution = portfolio_mod.allocate_lots(
+        selected.weights,
+        prices,
+        capital,
+        costs=costs,
+        max_weight=max(
+            float(selected.summary().get("single_cap_effective") or preference.risk["single_cap"]),
+            1.0 / max(1, int(preference.risk["positions"])),
+        ),
+    )
+    selected.lots = execution.lots
+    style_exposure = style_mod.style_exposure(
+        selected.weights,
+        beta_row if beta_frame is not None else None,
+        size_row if size_frame is not None else None,
+        universe_beta=beta_frame.loc[latest_date] if beta_frame is not None and latest_date in beta_frame.index else None,
+        universe_size=size_frame.loc[latest_date] if size_frame is not None and latest_date in size_frame.index else None,
+    )
     # 逐票明细：投资人可能只取其中一部分，前端据此计算"只买前 N 只"的仓位与现金
     selected_rows = []
     for rank, (symbol, weight) in enumerate(
@@ -600,6 +730,9 @@ def run_research(
                 "industry": str(industry.get(symbol, "—")),
                 "weight": round(float(weight), 6),
                 "lots": int(selected.lots.get(symbol, 0)),
+                "exec_weight": round(float(execution.weights.get(symbol, 0.0)), 6),
+                "value": round(float(execution.values.get(symbol, 0.0)), 2),
+                "fee": round(float(execution.fees.get(symbol, 0.0)), 2),
                 "expected": round(mu, 6),
             }
         )
@@ -684,6 +817,10 @@ def run_research(
         "effective_sample": validation_mod.effective_sample(dates, days),
         "validation_mode": validation_mode,
         "industry": inputs.get("industry_stats"),
+        "factor_panel": factor_stats,
+        "sentiment": sentiment_stats,
+        "style_neutral": style_report,
+        "raw_coverage": coverage,
     }
     model_info = {
         "version": f"{MODEL_VERSION}/{final_model.backend}/{days}d/{len(representatives)}f",
@@ -693,10 +830,10 @@ def run_research(
         "train_end": final_model.train_end,
         "meta": meta_model.diagnostics,
         "meta_status": meta_model.status,
+        "sentiment_features": list(sentiment_mod.SENTIMENT_FEATURES) if sentiment_usable else [],
     }
 
     effective = validation_mod.effective_sample(dates, days)
-    warnings_list: list[str] = []
     if effective < 4:
         warnings_list.append(
             f"独立样本仅 {effective} 个（{days} 日标签），统计结论不稳定"
@@ -775,6 +912,53 @@ def run_research(
         "calibration_ok": calibration_ok,
     }
 
+    sentiment_rows = []
+    if not sentiment_latest.empty:
+        display = sentiment_latest.copy()
+        display["as_of"] = pd.to_datetime(display["as_of"], errors="coerce")
+        display = display.sort_values(["as_of", "confidence"], ascending=[False, False]).head(40)
+        for key, record in display.iterrows():
+            key = str(key)
+            sentiment_rows.append(
+                {
+                    "symbol": key,
+                    "name": str(record.get("name") or names.get(key, key)),
+                    "verdict": str(record.get("verdict") or "neutral"),
+                    "indicator": int(record.get("indicator") or 0),
+                    "confidence": float(record.get("confidence") or 0.0),
+                    "reason": str(record.get("reason") or ""),
+                    "report": str(record.get("report") or "")[:1200],
+                    "as_of": str(pd.Timestamp(record.get("as_of")).date()),
+                    "model": str(record.get("model") or ""),
+                }
+            )
+    sentiment_payload = {
+        "applied": bool(sentiment_applied),
+        "bias_bp": round(sentiment_bias * 10000, 1),
+        "records": int(0 if sentiment_latest.empty else len(sentiment_latest)),
+        "coverage_universe": round(
+            (0.0 if sentiment_latest.empty else len(sentiment_latest)) / max(1, len(expected)), 4
+        ),
+        "rows": sentiment_rows,
+        "note": "积极/消极各为 0/1 示性变量；中性时两列均为 0；历史回测不能倒填",
+    }
+    latest_verdicts = (
+        sentiment_latest["verdict"].fillna("neutral").astype(str).str.lower()
+        if not sentiment_latest.empty
+        else pd.Series(dtype=str)
+    )
+    sentiment_payload.update(
+        {
+            "training_features": list(sentiment_mod.SENTIMENT_FEATURES) if sentiment_usable else [],
+            "history": sentiment_stats,
+            "bias_rule": "positive:+bias; negative:-bias; neutral/missing:0",
+            "positive_count": int((latest_verdicts == "positive").sum()),
+            "negative_count": int((latest_verdicts == "negative").sum()),
+            "neutral_count": int((latest_verdicts == "neutral").sum()),
+            "note": "llm_positive / llm_negative 为两个 0/1 特征；中性时均 0；不保存 LLM 连续评分。",
+        }
+    )
+
     payload = {
         "run_id": panels.run_id,
         "as_of": str(latest_date.date()),
@@ -787,6 +971,14 @@ def run_research(
             "clusters": cluster_table.to_dict(orient="records"),
         },
         "model": model_info,
+        "execution": execution.as_dict(),
+        "style": style_exposure,
+        "sentiment": sentiment_payload,
+        "capital_policy": {
+            "limit": capital_limit,
+            "positions": int(preference.risk["positions"]),
+            "band": _capital_band(capital),
+        },
         "variant": variant,
         "metrics": {
             "coverage": coverage,
@@ -835,6 +1027,7 @@ def run_research(
 
 
 def _capital_band(capital: float) -> str:
+    """按资金档位给出展示用的资金区间。"""
     if capital <= 0:
         return "未提供"
     if capital < 100_000:
@@ -844,6 +1037,15 @@ def _capital_band(capital: float) -> str:
     if capital < 2_000_000:
         return "50-200 万"
     return "200 万以上"
+
+
+def capital_position_limit(capital: float) -> int | None:
+    """小资金账户的持仓数上限。
+
+    5 万元按 15 只分配，单票约 3300 元；很多 A 股一手就要 1-2 万元，
+    整手取整后根本建不起来。这里按资金规模给出可执行的持仓数上限。
+    """
+    return preferences_mod.capital_position_limit(capital)
 
 
 def _hash_snapshot(panels) -> str:

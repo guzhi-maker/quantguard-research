@@ -5,8 +5,10 @@ const state = {
   coverageByRun: {},
   exportsByRun: {},
   factorsByRun: {},
+  analyticsByRun: {},
   fundamentalsByRun: {},
   factorSamplesByRun: {},
+  activeAnalyticsDays: 120,
   activeFactorGroup: "all",
   activeFactorSymbol: null,
   activeAudit: null,
@@ -17,6 +19,8 @@ const state = {
   activeTab: "alerts",
   pollTimer: null,
 };
+
+let analyticsResizeTimer = null;
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -178,6 +182,10 @@ function renderPool() {
   if (!state.datasets.length) {
     select.append(new Option("暂无数据快照", ""));
     select.disabled = true;
+    $("#dataSnapshotHeadline").textContent = "暂无本地快照";
+    $("#dataSnapshotMeta").textContent = "先运行一次公开行情采集";
+    $("#dataQualityState").textContent = "尚未检查";
+    $("#dataQualityState").classList.add("is-warning");
     $("#poolSymbolsCount").textContent = "—";
     $("#poolRowsCount").textContent = "—";
     $("#poolDateRange").textContent = "—";
@@ -205,12 +213,19 @@ function renderPool() {
   const request = dataset.request || {};
   const symbols = Number(summary.symbols) || 0;
   const rows = Number(summary.daily_rows) || 0;
+  const duplicateKeys = Number(quality.duplicate_keys) || 0;
+  const invalidRows = Number(quality.invalid_price_rows) || 0;
+  const qualityIssueCount = duplicateKeys + invalidRows;
   $("#poolSymbolsCount").textContent = formatInteger(summary.symbols);
   $("#poolRowsCount").textContent = formatInteger(summary.daily_rows);
   $("#poolDateRange").textContent = summary.date_min && summary.date_max
     ? `${summary.date_min} ~ ${summary.date_max}`
     : "—";
   $("#poolFailures").textContent = formatInteger(summary.failures);
+  $("#dataSnapshotHeadline").textContent = dataset.run_id;
+  $("#dataSnapshotMeta").textContent = `${formatInteger(symbols)} 只股票 · ${formatInteger(rows)} 行 · ${summary.date_min || "—"} ~ ${summary.date_max || "—"}`;
+  $("#dataQualityState").textContent = qualityIssueCount ? `${qualityIssueCount} 项待复核` : "质量检查通过";
+  $("#dataQualityState").classList.toggle("is-warning", qualityIssueCount > 0);
 
   [
     ["快照编号", dataset.run_id],
@@ -247,6 +262,7 @@ async function loadDatasets() {
   state.datasets = payload.items || [];
   renderPool();
   await loadDerived(currentDataset()?.run_id);
+  await loadAnalytics(currentDataset()?.run_id);
   await loadFactorData(currentDataset()?.run_id);
 }
 
@@ -295,6 +311,7 @@ function renderCoverage() {
 
   const coverageBuckets = coverage.coverage_buckets || [];
   const bucketMax = Math.max(1, ...coverageBuckets.map((item) => Number(item.symbols) || 0));
+  const bucketTotal = coverageBuckets.reduce((sum, item) => sum + (Number(item.symbols) || 0), 0);
   coverageBuckets.forEach((item) => {
     const row = node("div", "coverage-bar-row");
     const track = node("div", "coverage-bar-track");
@@ -304,24 +321,31 @@ function renderCoverage() {
     row.append(
       node("span", "coverage-bar-label", `${item.bucket} 行`),
       track,
-      node("strong", "coverage-bar-value", formatInteger(item.symbols)),
+      node(
+        "strong",
+        "coverage-bar-value",
+        `${formatInteger(item.symbols)} · ${bucketTotal ? (((Number(item.symbols) || 0) / bucketTotal) * 100).toFixed(1) : "0.0"}%`,
+      ),
     );
     buckets.append(row);
   });
 
   const yearMax = Math.max(1, ...(coverage.by_year || []).map((item) => Number(item.daily_rows) || 0));
   (coverage.by_year || []).forEach((item) => {
-    const row = node("div", "coverage-year-row");
-    const track = node("div", "coverage-year-track");
+    const column = node("div", "coverage-year-column");
+    const plot = node("div", "coverage-year-plot");
     const bar = node("div", "coverage-year-fill");
-    bar.style.width = `${Math.max(1, ((Number(item.daily_rows) || 0) / yearMax) * 100)}%`;
-    track.append(bar);
-    row.append(
+    const ratio = Math.max(0.04, (Number(item.daily_rows) || 0) / yearMax);
+    bar.style.height = `${ratio * 100}%`;
+    bar.title = `${item.year}: ${formatInteger(item.daily_rows)} 行`;
+    plot.append(bar);
+    column.append(
+      plot,
       node("strong", "", item.year),
-      track,
-      node("span", "", `${formatInteger(item.trading_sessions)} 日 · ${formatInteger(item.daily_rows)} 行`),
+      node("span", "", `${formatInteger(item.trading_sessions)} 日`),
+      node("small", "", `${formatInteger(item.daily_rows)} 行`),
     );
-    years.append(row);
+    years.append(column);
   });
 
   [
@@ -393,6 +417,321 @@ async function loadDerived(runId) {
     delete state.exportsByRun[runId];
   }
   if (currentDataset()?.run_id === runId) renderCoverage();
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function analyticsCacheKey(runId, days = state.activeAnalyticsDays) {
+  return `${runId}:${days}`;
+}
+
+function formatAnalyticsValue(value, unit = "ratio", digits = 1) {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  if (unit === "ratio") return `${(number * 100).toFixed(digits)}%`;
+  if (unit === "percent") return `${number.toFixed(digits)}%`;
+  return number.toFixed(digits);
+}
+
+function svgNode(tag, attributes = {}, text = null) {
+  const element = document.createElementNS(SVG_NS, tag);
+  Object.entries(attributes).forEach(([key, value]) => {
+    if (value !== null && value !== undefined) element.setAttribute(key, String(value));
+  });
+  if (text !== null) element.textContent = String(text);
+  return element;
+}
+
+function renderAnalyticsTimeline(payload) {
+  const container = $("#analyticsTimelineChart");
+  const meta = $("#analyticsTimelineMeta");
+  clear(container);
+  const rows = (payload.timeline || []).filter((item) => Number.isFinite(Number(item.avg_mom_20d)));
+  if (!rows.length) {
+    meta.textContent = "无可用动量序列";
+    container.append(node("p", "data-chart-empty", "当前切片没有可绘制的 20 日动量。"));
+    return;
+  }
+  meta.textContent = `${payload.slice?.start || "—"} ~ ${payload.slice?.end || "—"}`;
+  const width = Math.max(260, Math.floor(container.clientWidth || 860));
+  const height = width < 560 ? 210 : 270;
+  const margin = width < 560
+    ? { top: 16, right: 12, bottom: 30, left: 46 }
+    : { top: 18, right: 20, bottom: 34, left: 58 };
+  const plotWidth = width - margin.left - margin.right;
+  const plotHeight = height - margin.top - margin.bottom;
+  const values = rows.map((item) => Number(item.avg_mom_20d));
+  let yMin = Math.min(0, ...values);
+  let yMax = Math.max(0, ...values);
+  if (yMin === yMax) {
+    yMin -= 0.01;
+    yMax += 0.01;
+  } else {
+    const pad = (yMax - yMin) * 0.08;
+    yMin -= pad;
+    yMax += pad;
+  }
+  const xAt = (index) => margin.left + (rows.length === 1 ? plotWidth / 2 : index / (rows.length - 1) * plotWidth);
+  const yAt = (value) => margin.top + (yMax - value) / (yMax - yMin) * plotHeight;
+  const svg = svgNode("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    role: "img",
+    "aria-label": `市场 20 日平均动量时间序列，${payload.slice?.start || ""} 至 ${payload.slice?.end || ""}`,
+  });
+  const grid = svgNode("g", { class: "analytics-axis" });
+  for (let index = 0; index <= 4; index += 1) {
+    const value = yMax - (yMax - yMin) * index / 4;
+    const y = yAt(value);
+    grid.append(
+      svgNode("line", {
+        x1: margin.left,
+        y1: y,
+        x2: width - margin.right,
+        y2: y,
+        class: "analytics-grid-line",
+      }),
+      svgNode(
+        "text",
+        {
+          x: margin.left - 8,
+          y: y + 3,
+          "text-anchor": "end",
+        },
+        `${(value * 100).toFixed(1)}%`,
+      ),
+    );
+  }
+  const zeroY = yAt(0);
+  svg.append(
+    grid,
+    svgNode("line", {
+      x1: margin.left,
+      y1: zeroY,
+      x2: width - margin.right,
+      y2: zeroY,
+      class: "analytics-zero-line",
+    }),
+  );
+  const points = rows.map((item, index) => `${xAt(index)},${yAt(Number(item.avg_mom_20d))}`).join(" ");
+  svg.append(svgNode("polyline", {
+    points,
+    class: "analytics-line",
+  }));
+  const dotRadius = rows.length > 160 ? 1.5 : rows.length > 100 ? 2.1 : 2.8;
+  rows.forEach((item, index) => {
+    const dot = svgNode("circle", {
+      cx: xAt(index),
+      cy: yAt(Number(item.avg_mom_20d)),
+      r: dotRadius,
+      class: Number(item.avg_mom_20d) >= 0 ? "analytics-dot-positive" : "analytics-dot-negative",
+    });
+    dot.append(svgNode(
+      "title",
+      {},
+      `${item.date} · 平均动量 ${(Number(item.avg_mom_20d) * 100).toFixed(2)}% · ${formatInteger(item.symbols)} 只`,
+    ));
+    svg.append(dot);
+  });
+  const tickIndexes = [...new Set([0, Math.floor((rows.length - 1) / 2), rows.length - 1])];
+  tickIndexes.forEach((index) => {
+    svg.append(svgNode(
+      "text",
+      {
+        x: xAt(index),
+        y: height - 9,
+        "text-anchor": index === 0 ? "start" : index === rows.length - 1 ? "end" : "middle",
+        class: "analytics-date-label",
+      },
+      rows[index].date,
+    ));
+  });
+  container.append(svg);
+}
+
+function renderAnalyticsDistribution(distribution) {
+  const block = node("section", "analytics-distribution-block");
+  const head = node("div", "analytics-subhead");
+  head.append(
+    node("h4", "", distribution.label),
+    node(
+      "span","",
+      `中位数 ${formatAnalyticsValue(distribution.median, distribution.unit)} · 样本 ${formatInteger(distribution.valid_count)}`,
+    ),
+  );
+  block.append(head);
+  const bins = distribution.bins || [];
+  const maxCount = Math.max(1, ...bins.map((item) => Number(item.count) || 0));
+  bins.forEach((item, index) => {
+    const row = node("div", "analytics-histogram-row");
+    const label = index === 0
+      ? `< ${formatAnalyticsValue(item.upper, distribution.unit)}`
+      : index === bins.length - 1
+        ? `≥ ${formatAnalyticsValue(item.lower, distribution.unit)}`
+        : `${formatAnalyticsValue(item.lower, distribution.unit)}–${formatAnalyticsValue(item.upper, distribution.unit)}`;
+    const track = node("div", "analytics-histogram-track");
+    const bar = node("div", "analytics-histogram-fill");
+    bar.style.width = `${Math.max(1, (Number(item.count) || 0) / maxCount * 100)}%`;
+    bar.title = `${label}: ${formatInteger(item.count)} 只`;
+    track.append(bar);
+    row.append(
+      node("span", "analytics-bin-label", label),
+      track,
+      node("strong", "analytics-bin-count", formatInteger(item.count)),
+    );
+    block.append(row);
+  });
+  return block;
+}
+
+function renderAnalyticsIndustries(payload) {
+  const container = $("#analyticsIndustries");
+  clear(container);
+  const industries = payload.industries || [];
+  if (!industries.length) {
+    container.append(node("p", "data-chart-empty", "当前截面没有行业字段。"));
+    return;
+  }
+  const maxSymbols = Math.max(1, ...industries.map((item) => Number(item.symbols) || 0));
+  industries.forEach((item) => {
+    const row = node("div", "analytics-industry-row");
+    const name = node("span", "analytics-industry-name", item.industry);
+    const track = node("div", "analytics-industry-track");
+    const bar = node("div", "analytics-industry-fill");
+    const momentum = Number(item.median_mom_20d);
+    bar.classList.toggle("is-negative", Number.isFinite(momentum) && momentum < 0);
+    bar.style.width = `${Math.max(2, (Number(item.symbols) || 0) / maxSymbols * 100)}%`;
+    track.append(bar);
+    row.append(
+      name,
+      track,
+      node("strong", "", `${formatInteger(item.symbols)} 只`),
+      node("small", momentum < 0 ? "is-negative" : "", `中位动量 ${Number.isFinite(momentum) ? (momentum * 100).toFixed(1) : "—"}%`),
+    );
+    container.append(row);
+  });
+}
+
+function correlationColor(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "#f5f7f4";
+  const number = Math.max(-1, Math.min(1, Number(value)));
+  const alpha = 0.08 + Math.abs(number) * 0.68;
+  return number >= 0 ? `rgba(24, 118, 96, ${alpha})` : `rgba(169, 97, 19, ${alpha})`;
+}
+
+function renderAnalyticsCorrelation(payload) {
+  const container = $("#analyticsCorrelation");
+  clear(container);
+  const fields = payload.correlation?.fields || [];
+  const matrix = payload.correlation?.matrix || [];
+  if (fields.length < 2 || !matrix.length) {
+    container.append(node("p", "data-chart-empty", "有效样本不足，暂不能计算相关矩阵。"));
+    return;
+  }
+  const table = node("table", "analytics-correlation-table");
+  const thead = node("thead");
+  const header = node("tr");
+  header.append(node("th", "", "因子"));
+  fields.forEach((field) => {
+    const cell = node("th", "", field.label);
+    cell.title = field.key;
+    header.append(cell);
+  });
+  thead.append(header);
+  const tbody = node("tbody");
+  fields.forEach((field, rowIndex) => {
+    const row = node("tr");
+    const label = node("th", "", field.label);
+    label.title = field.key;
+    row.append(label);
+    fields.forEach((columnField, columnIndex) => {
+      const value = matrix[rowIndex]?.[columnIndex] ?? null;
+      const cell = node("td", "", value === null ? "—" : Number(value).toFixed(2));
+      cell.style.background = correlationColor(value);
+      cell.title = `${field.label} × ${columnField.label}: ${value === null ? "不可用" : Number(value).toFixed(3)}`;
+      row.append(cell);
+    });
+    tbody.append(row);
+  });
+  table.append(thead, tbody);
+  container.append(table);
+}
+
+function renderAnalytics() {
+  const runId = currentDataset()?.run_id;
+  const payload = runId
+    ? state.analyticsByRun[analyticsCacheKey(runId)]
+    : null;
+  const stateBadge = $("#analyticsState");
+  $$("[data-analytics-days]").forEach((button) => {
+    button.classList.toggle(
+      "is-active",
+      Number(button.dataset.analyticsDays) === state.activeAnalyticsDays,
+    );
+  });
+  ["#analyticsTimelineChart", "#analyticsDistributions", "#analyticsIndustries", "#analyticsCorrelation"].forEach((selector) => clear($(selector)));
+  if (!runId) {
+    stateBadge.textContent = "暂无快照";
+    ["#analyticsSessions", "#analyticsSymbolDays", "#analyticsAvgSymbols", "#analyticsUpShare"].forEach((selector) => { $(selector).textContent = "—"; });
+    $("#analyticsRangeText").textContent = "等待数据";
+    $("#analyticsTimelineMeta").textContent = "无数据";
+    return;
+  }
+  if (!payload?.available) {
+    stateBadge.textContent = "等待因子面板";
+    stateBadge.classList.add("is-warning");
+    ["#analyticsSessions", "#analyticsSymbolDays", "#analyticsAvgSymbols", "#analyticsUpShare"].forEach((selector) => { $(selector).textContent = "—"; });
+    $("#analyticsRangeText").textContent = "构建因子面板后生成";
+    $("#analyticsTimelineMeta").textContent = "尚未聚合";
+    $("#analyticsDistributions").append(node("p", "data-chart-empty", "因子面板完成后展示真实截面分布。"));
+    $("#analyticsIndustries").append(node("p", "data-chart-empty", "因子面板完成后展示行业结构。"));
+    $("#analyticsCorrelation").append(node("p", "data-chart-empty", "因子面板完成后计算相关矩阵。"));
+    return;
+  }
+  stateBadge.textContent = "真实数据聚合";
+  stateBadge.classList.remove("is-warning");
+  const slice = payload.slice || {};
+  const latest = payload.latest || {};
+  $("#analyticsSessions").textContent = formatInteger(slice.actual_days);
+  $("#analyticsSymbolDays").textContent = formatInteger(slice.symbol_days);
+  $("#analyticsAvgSymbols").textContent = formatInteger(slice.avg_symbols);
+  $("#analyticsUpShare").textContent = latest.positive_mom_share == null
+    ? "—"
+    : `${(Number(latest.positive_mom_share) * 100).toFixed(1)}%`;
+  $("#analyticsRangeText").textContent = slice.start && slice.end ? `${slice.start} ~ ${slice.end}` : "—";
+  $("#analyticsDistributionMeta").textContent = slice.end || "最近交易日";
+  renderAnalyticsTimeline(payload);
+  (payload.distributions || []).forEach((distribution) => {
+    $("#analyticsDistributions").append(renderAnalyticsDistribution(distribution));
+  });
+  renderAnalyticsIndustries(payload);
+  renderAnalyticsCorrelation(payload);
+}
+
+async function loadAnalytics(runId, days = state.activeAnalyticsDays, force = false) {
+  state.activeAnalyticsDays = Number(days);
+  if (!runId) {
+    renderAnalytics();
+    return;
+  }
+  const key = analyticsCacheKey(runId, state.activeAnalyticsDays);
+  if (!force && state.analyticsByRun[key]) {
+    renderAnalytics();
+    return;
+  }
+  $("#analyticsState").textContent = "聚合中";
+  try {
+    const payload = await api(
+      `/api/runs/${encodeURIComponent(runId)}/analytics?days=${state.activeAnalyticsDays}`,
+    );
+    state.analyticsByRun[key] = payload;
+    if (currentDataset()?.run_id === runId) renderAnalytics();
+  } catch (error) {
+    delete state.analyticsByRun[key];
+    $("#analyticsState").textContent = "聚合失败";
+    $("#analyticsState").classList.add("is-warning");
+    toast(error.message, true);
+  }
 }
 
 const FACTOR_GROUP_LABELS = {
@@ -565,6 +904,48 @@ function renderFactorSnapshot(factors) {
     });
 }
 
+function renderFactorGroupChart(factors) {
+  const container = $("#factorGroupChart");
+  const meta = $("#factorGroupMeta");
+  if (!container) return;
+  clear(container);
+  if (!factors) {
+    meta.textContent = "等待数据";
+    container.append(node("p", "data-chart-empty", "构建因子面板后按因子组展示覆盖。"));
+    return;
+  }
+  const grouped = {};
+  Object.values(factors).forEach((item) => {
+    const group = item.group || "other";
+    if (!grouped[group]) grouped[group] = { total: 0, count: 0 };
+    grouped[group].total += Number(item.coverage) || 0;
+    grouped[group].count += 1;
+  });
+  const order = ["value", "quality", "growth", "price", "risk"];
+  const entries = order
+    .filter((group) => grouped[group])
+    .map((group) => ({
+      group,
+      coverage: grouped[group].total / grouped[group].count,
+      count: grouped[group].count,
+    }));
+  const maxCoverage = Math.max(0.01, ...entries.map((item) => item.coverage));
+  meta.textContent = `${entries.length} 组 · ${Object.keys(factors).length} 因子`;
+  entries.forEach((item) => {
+    const row = node("div", "factor-group-row");
+    const track = node("div", "factor-group-track");
+    const bar = node("div", "factor-group-fill");
+    bar.style.width = `${Math.max(2, (item.coverage / maxCoverage) * 100)}%`;
+    track.append(bar);
+    row.append(
+      node("span", "", FACTOR_GROUP_LABELS[item.group] || item.group),
+      track,
+      node("strong", "", `${(item.coverage * 100).toFixed(1)}%`),
+      node("small", "", `${item.count} 个字段`),
+    );
+    container.append(row);
+  });
+}
 function renderFactorPanel() {
   const runId = currentDataset()?.run_id;
   const factors = runId ? state.factorsByRun[runId] : null;
@@ -590,6 +971,7 @@ function renderFactorPanel() {
       $(selector).textContent = "—";
     });
     renderFactorGroups(null);
+    renderFactorGroupChart(null);
     renderFactorDictionary(null);
     renderFactorSnapshot(null);
     return;
@@ -617,6 +999,7 @@ function renderFactorPanel() {
       $(selector).textContent = "—";
     });
     renderFactorGroups(null);
+    renderFactorGroupChart(null);
     renderFactorDictionary(null);
     renderFactorSnapshot(null);
     return;
@@ -628,6 +1011,7 @@ function renderFactorPanel() {
   $("#factorSymbols").textContent = formatInteger(snapshot.symbols);
   $("#factorDate").textContent = snapshot.date_max || "—";
   renderFactorGroups(factors.by_factor);
+  renderFactorGroupChart(factors.by_factor);
   renderFactorDictionary(factors.by_factor);
   populateFactorSampleOptions(currentFactorSample(), factors.by_factor);
   renderFactorSnapshot(factors.by_factor);
@@ -857,7 +1241,7 @@ async function submitAnalysis(event) {
         symbols,
         history_days: Number($("#historyDays").value || 120),
         include_quotes: true,
-        query: "股票风险体检：重新采集、核价、获取新闻并生成风险预警",
+        query: "个股研究：重新采集、双源核价、获取新闻并生成风险预警",
       }),
     });
     $("#emptyState").hidden = true;
@@ -894,7 +1278,15 @@ async function pollJob(jobId) {
         state.jobKind = null;
         delete state.factorsByRun[result.raw_run_id];
         delete state.factorSamplesByRun[result.raw_run_id];
+        Object.keys(state.analyticsByRun)
+          .filter((key) => key.startsWith(`${result.raw_run_id}:`))
+          .forEach((key) => delete state.analyticsByRun[key]);
         await loadFactorData(result.raw_run_id || currentDataset()?.run_id);
+        await loadAnalytics(
+          result.raw_run_id || currentDataset()?.run_id,
+          state.activeAnalyticsDays,
+          true,
+        );
         toast(`因子面板已生成：${formatInteger(result.summary?.rows)} 行`);
         return;
       }
@@ -1202,26 +1594,6 @@ function renderReport() {
   });
 }
 
-function renderResearchDesign(audit) {
-  const container = $("#researchDesign");
-  clear(container);
-  const design = audit?.research_design || {};
-  const labels = {
-    universe: "研究样本",
-    labels: "预测标签",
-    features: "特征工程",
-    split: "时间切分",
-    leakage_checks: "泄漏检查",
-    evaluation: "模型评估",
-    portfolio: "组合落地",
-  };
-  Object.entries(design).forEach(([key, value]) => {
-    const cell = node("div", "design-item");
-    cell.append(node("dt", "", labels[key] || key), node("dd", "", value));
-    container.append(cell);
-  });
-}
-
 function renderDetail() {
   const audit = state.activeAudit;
   if (!audit) return;
@@ -1272,7 +1644,6 @@ function renderAudit(audit) {
     state.selectedSymbol = assessments[0]?.symbol || null;
   }
   renderReport();
-  renderResearchDesign(audit);
   $("#auditId").textContent = audit.audit_id || "—";
   $("#runId").textContent = audit.evidence?.run_id || "—";
   populateHistory();
@@ -1309,7 +1680,6 @@ function runLayoutCheck() {
     ".report-section",
     ".stocks-section",
     ".detail-section",
-    ".design-section",
     ".audit-footer",
   ];
   const boxes = selectors
@@ -1349,10 +1719,20 @@ async function init() {
     state.activeDatasetId = event.target.value;
     renderPool();
     loadDerived(state.activeDatasetId);
+    loadAnalytics(state.activeDatasetId);
     loadFactorData(state.activeDatasetId);
   });
   $("#buildExportsButton").addEventListener("click", buildResearchExports);
   $("#buildFactorButton").addEventListener("click", buildFactorPanel);
+  $$("[data-analytics-days]").forEach((button) => {
+    button.addEventListener("click", () => {
+      loadAnalytics(currentDataset()?.run_id, Number(button.dataset.analyticsDays));
+    });
+  });
+  window.addEventListener("resize", () => {
+    window.clearTimeout(analyticsResizeTimer);
+    analyticsResizeTimer = window.setTimeout(renderAnalytics, 140);
+  });
   $("#collectFundamentalsButton").addEventListener("click", collectFundamentals);
   $("#factorSampleButton").addEventListener("click", refreshFactorSample);
   $("#factorStockQuery").addEventListener("keydown", (event) => {

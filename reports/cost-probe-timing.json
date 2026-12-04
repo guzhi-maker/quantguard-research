@@ -1,0 +1,17 @@
+{
+  "measured_at": "2026-12-04T19:10:00+08:00",
+  "machine_note": "local Windows machine, single run, seeds=1",
+  "training": {
+    "seconds": 1387.7,
+    "minutes": 23.13,
+    "command": "python v2/cli.py run --risk 5.5 --horizon 2 --capital 50000 --seeds 1 --out reports/cost-probe-run.json",
+    "output": "reports/cost-probe-run.json",
+    "acceptance_passed": true
+  },
+  "backtest": {
+    "seconds": 31.6,
+    "minutes": 0.53,
+    "command": "python v2/cli.py backtest --horizon 2 --risks 8.5 --modes rank --seeds 1 --capital 50000 --neutral-style --score-cache reports/v2-final-scores-h2.csv --out reports/cost-probe-bias0.json --sentiment-bias 0",
+    "output": "reports/cost-probe-bias0.json"
+  }
+}

@@ -1,0 +1,132 @@
+{
+  "summary": {
+    "run_id": "RAW-20261110-225213-E359DC",
+    "as_of": "2026-11-10",
+    "requested_model": "deepseek-chat",
+    "base_url": "https://api.deepseek.com",
+    "probed_at": "2026-12-04T19:08:57",
+    "symbols": 3,
+    "api_calls": 6,
+    "prompt_tokens": 2246,
+    "completion_tokens": 1437,
+    "total_tokens": 3683,
+    "prompt_cache_hit_tokens": 0,
+    "prompt_cache_miss_tokens": 2246,
+    "cache_hit_rate": 0.0,
+    "avg_report_seconds": 3.19,
+    "avg_verdict_seconds": 1.14
+  },
+  "rows": [
+    {
+      "symbol": "600519",
+      "name": "贵州茅台",
+      "as_of": "2026-11-10",
+      "facts_chars": 164,
+      "report_chars": 845,
+      "report": {
+        "model_served": "deepseek-flash",
+        "usage": {
+          "prompt_tokens": 201,
+          "completion_tokens": 531,
+          "total_tokens": 732,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 201
+        },
+        "content": "# 贵州茅台（600519）研究要点\n\n**1) 经营与财务变化**\n材料不足。本次未提供任何财务数据（营收、利润、毛利率、预收款、现金流等）或经营指标（产量、销量、渠道结构、批价等），无法判断经营与财务层面的变化。\n\n**2) 近期事件**\n材料不足。未取到可用的新闻或公告，无法识别近期事件（如分红、回购、渠道政策、人事变动、监管事项等）。\n\n**3) 行情与交易层面的观察（仅基于给定数据）**\n- 截至2026-11-10收盘价1439.0元，当日跌0.41%；20日收益+12.87%、60日收益+6.68%，短期表现强于中期，显示近一个月涨势有所加速。\n- 20日年化波动率24.5%，但60日最大回撤仅-2.77%，波动与回撤指标之间不完全一致，提示回撤统计窗口内可能缺少深度调整，需注意该指标对风险的刻画有限。\n- 20日均成交额62.63亿元，换手率仅0.18%，成交额规模较大而换手率低，与大盘股、高股价、流通筹码稳定的特征相符；但材料未提供历史换手率对比，无法判断当前活跃度处于何种水平。\n\n**4) 风险点**\n- 信息风险：缺少公告与新闻，无法排查治理、政策、渠道或食品安全等事件性风险，任何结论都可能不完整。\n- 价格波动风险：20日年化波动率24.5%相对偏高，短期涨幅（20日+12.87%）后存在回撤可能；60日最大回撤-2.77%或低估真实下行风险。\n- 行业层面：所属白酒Ⅱ行业，但材料未提供行业景气、需求或政策信息，行业风险无法评估。\n\n**5) 需要跟踪的变量**\n- 定期报告与经营数据：营收/利润增速、毛利率、合同负债（预收款）、现金流。\n- 渠道与价格：飞天茅台批价、直销与经销渠道占比变化。\n- 公司公告：分红、回购、提价、渠道政策及人事变动。\n- 行业与政策：白酒消费需求、税收与监管政策动向。\n- 交易指标：换手率与成交额相对历史水平的变化、波动率与回撤的后续演变。\n\n注：以上仅为基于给定数据的客观梳理，不构成评级、目标价或买卖建议。",
+        "elapsed_sec": 3.69
+      },
+      "verdict": {
+        "model_served": "deepseek-flash",
+        "usage": {
+          "prompt_tokens": 640,
+          "completion_tokens": 38,
+          "total_tokens": 678,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 640
+        },
+        "content": "{\"verdict\": \"neutral\", \"confidence\": 0.85, \"reason\": \"财务与事件材料不足，仅交易面短期偏强，正负信息相抵\"}",
+        "elapsed_sec": 1.02
+      }
+    },
+    {
+      "symbol": "301020",
+      "name": "密封科技",
+      "as_of": "2026-11-10",
+      "facts_chars": 165,
+      "report_chars": 694,
+      "report": {
+        "model_served": "deepseek-flash",
+        "usage": {
+          "prompt_tokens": 200,
+          "completion_tokens": 427,
+          "total_tokens": 627,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 200
+        },
+        "content": "# 密封科技（301020）研究要点\n\n**1) 经营与财务变化**\n材料不足。用户提供的数据仅包含行情与交易指标，未包含营收、利润、毛利率、现金流、产能或订单等经营财务信息，无法判断基本面变化。\n\n**2) 近期事件**\n材料不足。未取到可用的新闻或公告，无法识别近期事件（如业绩披露、重大合同、股权变动、监管事项等）。\n\n**3) 行情与交易特征（可观察事实）**\n- 截至2026-11-10收盘价21.65元，当日上涨5.87%，短期表现偏强。\n- 中期收益分化：20日收益-1.14%，60日收益+4.69%，显示近一个月有所回调但两个月维度仍为正。\n- 波动较高：20日年化波动率59.12%，60日最大回撤-11.78%，价格波动风险较明显。\n- 流动性一般：20日均成交额仅0.46亿元，换手率3.48%，成交规模偏小，大额交易可能对价格产生较大冲击。\n\n**4) 风险点**\n- 信息风险：缺乏公告与新闻支撑，当前价格波动难以归因于可验证的基本面因素。\n- 波动与流动性风险：高波动叠加低成交额，股价易受资金面扰动，回撤幅度可能放大。\n- 行业风险：属汽车零部件行业，但材料未提供行业景气、客户结构或竞争格局信息，无法评估具体敞口。\n\n**5) 需要跟踪的变量**\n- 公司定期报告与临时公告（业绩、订单、产能、客户变化）。\n- 成交额与换手率能否持续放大，以判断资金参与度。\n- 20日与60日收益差是否收敛，以及最大回撤是否扩大。\n- 汽车零部件行业需求与政策动向（材料未提供，需自行补充）。\n\n注：以上仅为基于给定行情数据的客观梳理，不构成评级、目标价或买卖建议。",
+        "elapsed_sec": 3.3
+      },
+      "verdict": {
+        "model_served": "deepseek-flash",
+        "usage": {
+          "prompt_tokens": 536,
+          "completion_tokens": 40,
+          "total_tokens": 576,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 536
+        },
+        "content": "{\"verdict\": \"neutral\", \"confidence\": 0.8, \"reason\": \"缺乏基本面与事件信息，仅行情偏强但波动流动性风险明显，正负相抵\"}",
+        "elapsed_sec": 0.89
+      }
+    },
+    {
+      "symbol": "000651",
+      "name": "格力电器",
+      "as_of": "2026-11-10",
+      "facts_chars": 163,
+      "report_chars": 582,
+      "report": {
+        "model_served": "deepseek-flash",
+        "usage": {
+          "prompt_tokens": 200,
+          "completion_tokens": 360,
+          "total_tokens": 560,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 200
+        },
+        "content": "# 格力电器（000651）研究要点\n\n**1) 经营与财务变化**\n材料不足。本次仅提供行情数据，未包含营收、利润、毛利率、现金流、空调及多元化业务分部数据，无法判断经营与财务变化。\n\n**2) 近期事件**\n材料不足。未取到可用的新闻或公告，无法识别近期事件（如分红、回购、渠道改革、股东变动等）。\n\n**3) 风险点（仅基于行情数据）**\n- 20日收益为-1.34%，短期价格动能偏弱；60日收益+1.11%，中期涨幅有限。\n- 20日年化波动率24.34%，短期波动不低；60日最大回撤-2.03%，回撤幅度相对温和。\n- 换手率仅0.46%、20日均成交额19.25亿元，交易活跃度一般，大额资金进出可能对价格影响较大。\n- 上述仅为价格与流动性层面的观察，基本面风险（需求、竞争、原材料、政策等）因材料不足无法评估。\n\n**4) 需要跟踪的变量**\n- 公司定期报告与业绩预告：收入、利润、毛利率及空调以外业务占比。\n- 公告与新闻：分红方案、回购、股权激励、渠道与治理相关变动。\n- 行业数据：白电零售量价、出口与以旧换新等政策影响（需后续材料验证）。\n- 行情指标：20日收益能否转正、波动率与成交额是否放大。\n\n**5) 数据口径提示**\n数据截至2026-11-10，行情指标为历史区间统计，不代表未来表现；本要点不含评级、目标价或买卖建议。",
+        "elapsed_sec": 2.59
+      },
+      "verdict": {
+        "model_served": "deepseek-flash",
+        "usage": {
+          "prompt_tokens": 469,
+          "completion_tokens": 41,
+          "total_tokens": 510,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 469
+        },
+        "content": "{\"verdict\": \"neutral\", \"confidence\": 0.8, \"reason\": \"仅行情数据，基本面材料不足，短期动能偏弱但回撤温和，正负相抵\"}",
+        "elapsed_sec": 1.5
+      }
+    }
+  ]
+}

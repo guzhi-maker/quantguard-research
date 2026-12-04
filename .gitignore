@@ -32,6 +32,7 @@ data/chroma/
 reports/output/
 exports/
 *.png
+!v2/presentation/quantguard-ppt/assets/charts/**/*.png
 *.pdf
 
 # 编辑器/系统
@@ -48,6 +49,9 @@ htmlcov/
 server*.log
 collect-*.log
 layout-*.html
+
+# 早期同口径重复缓存，保留本地但不入库
+reports/v2-scores-h2.csv
 
 # v2 运行产物（只保留少量样本）
 v2/artifacts/*

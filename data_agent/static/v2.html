@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="QuantGuard v2 组合研究：风险阶梯、选股、持仓诊断与建议">
-  <title>QuantGuard | v2 组合研究</title>
+  <meta name="description" content="QuantGuard v2 组合研究：真实快照、滚动样本外回测、风险分层与持仓诊断">
+  <title>QuantGuard | 组合研究台</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/v2.css">
 </head>
-<body>
+<body class="v2-page">
   <header class="app-header">
     <a class="brand" href="/" aria-label="QuantGuard 首页">
       <span class="brand-mark">QG</span>
-      <span class="brand-copy"><strong>QuantGuard</strong><small>组合研究</small></span>
+      <span class="brand-copy"><strong>QuantGuard</strong><small>量化研究</small></span>
     </a>
     <nav class="v2-nav" aria-label="页面导航">
       <a href="/">数据台</a>
@@ -24,89 +24,189 @@
   </header>
 
   <main class="v2-workspace">
-    <section class="v2-panel">
-      <div class="intake-heading">
-        <div>
-          <span class="eyebrow">RESEARCH PIPELINE · 组合研究</span>
-          <h1>从快照到组合建议</h1>
-        </div>
-        <p class="pool-note">分位数模型 → 区间校准 → 风险阶梯 → 持仓诊断 → 建议</p>
+    <section class="v2-intro" aria-labelledby="v2PageTitle">
+      <div class="v2-intro-copy">
+        <span class="eyebrow">QUANTITATIVE RESEARCH · A-SHARE</span>
+        <h1 id="v2PageTitle">组合研究台</h1>
+        <p>真实行情快照、滚动样本外检验与组合风险诊断。</p>
       </div>
-
-      <form id="v2Form" class="v2-form">
-        <label class="v2-field v2-field-wide">
-          <span>数据快照</span>
-          <select id="v2Snapshot"></select>
-          <small id="v2SnapshotHint">加载中…</small>
-        </label>
-
-        <label class="v2-field">
-          <span>风险档位 <b id="v2RiskValue">5.5</b> · <em id="v2RiskLabel">平衡</em></span>
-          <input id="v2Risk" type="range" min="1" max="10" step="0.5" value="5.5">
-          <small>1 保守 · 5.5 平衡 · 10 激进</small>
-        </label>
-
-        <label class="v2-field">
-          <span>期限</span>
-          <select id="v2Horizon">
-            <option value="1">5 交易日（短）</option>
-            <option value="2" selected>20 交易日（中）</option>
-            <option value="3">60 交易日（长）</option>
-          </select>
-        </label>
-
-        <label class="v2-field">
-          <span>本金（元）</span>
-          <input id="v2Capital" type="number" min="10000" step="10000" value="1000000">
-        </label>
-
-        <label class="v2-field">
-          <span>推荐持仓数（目标）</span>
-          <select id="v2Positions">
-            <option value="0" selected>自动（随风险档位：保守 50 → 激进 6）</option>
-            <option value="6">6 只</option>
-            <option value="10">10 只</option>
-            <option value="15">15 只</option>
-            <option value="20">20 只</option>
-            <option value="25">25 只</option>
-            <option value="30">30 只</option>
-            <option value="35">35 只</option>
-            <option value="50">50 只</option>
-          </select>
-          <small>推荐组合装多少只；当前实际持仓请在下一栏填写</small>
-        </label>
-
-        <label class="v2-field">
-          <span>集成种子</span>
-          <select id="v2Seeds">
-            <option value="1">1（最快，约 1/3 时间）</option>
-            <option value="3" selected>3（默认）</option>
-            <option value="5">5（最稳）</option>
-          </select>
-        </label>
-
-        <label class="v2-field v2-field-wide">
-          <span>当前持仓（可选，格式 代码:权重，逗号分隔）</span>
-          <input id="v2Holdings" type="text" autocomplete="off" placeholder="例如 600519:0.2,300750:0.15；空仓请留空">
-        </label>
-
-        <label class="v2-check">
-          <input id="v2Report" type="checkbox">
-          <span>生成 AI 简报（需要 DeepSeek 密钥，失败会回退模板）</span>
-        </label>
-
-        <button class="primary-button" id="v2Run" type="submit">开始分析</button>
-      </form>
-
-      <div class="v2-status" id="v2JobBar" hidden>
-        <span class="v2-pill" id="v2Pill">排队中</span>
-        <span id="v2Stage">等待开始</span>
-        <span class="v2-muted" id="v2Elapsed"></span>
+      <div class="v2-dataset-badge" aria-live="polite">
+        <span>当前研究快照</span>
+        <strong id="v2DatasetHeadline">读取中</strong>
+        <small id="v2DatasetMeta">等待研究数据</small>
       </div>
-      <p class="v2-error" id="v2Error" hidden></p>
     </section>
 
-    <section id="v2Result" hidden>
+    <div class="v2-workbench">
+      <div class="v2-research-column">
+        <section class="v2-research-summary" aria-labelledby="v2SummaryTitle">
+          <div class="v2-section-heading">
+            <div>
+              <span class="v2-kicker">OUT-OF-SAMPLE EVIDENCE</span>
+              <h2 id="v2SummaryTitle">研究摘要</h2>
+            </div>
+            <span class="v2-data-stamp">真实数据</span>
+          </div>
+          <div class="v2-fact-grid" id="v2HeroFacts">
+            <div class="v2-fact-empty">正在读取回测与信号数据…</div>
+          </div>
+        </section>
+
+        <section class="v2-validation" id="v2Validation" hidden aria-labelledby="v2ValidationTitle">
+          <div class="v2-section-heading">
+            <div>
+              <span class="v2-kicker">WALK-FORWARD BACKTEST</span>
+              <h2 id="v2ValidationTitle">历史样本外回测</h2>
+              <p class="v2-section-meta" id="v2ValidationMeta"></p>
+            </div>
+            <span class="v2-data-stamp">100 股整手</span>
+          </div>
+
+          <div class="v2-chart-grid">
+            <figure class="v2-chart-card v2-chart-wide">
+              <figcaption>
+                <div>
+                  <h3>组合净值</h3>
+                  <p>四档风险配置，扣费后滚动样本外净值</p>
+                </div>
+                <span id="v2CurveRange"></span>
+              </figcaption>
+              <div class="v2-chart-legend" id="v2EquityLegend"></div>
+              <div class="v2-chart-body v2-line-chart" id="v2EquityChart"></div>
+            </figure>
+
+            <figure class="v2-chart-card">
+              <figcaption>
+                <div>
+                  <h3>风险与收益</h3>
+                  <p>年化收益与相对基准的超额</p>
+                </div>
+              </figcaption>
+              <div class="v2-chart-legend">
+                <span><i class="v2-swatch return"></i>策略年化</span>
+                <span><i class="v2-swatch excess"></i>年化超额</span>
+              </div>
+              <div class="v2-chart-body" id="v2RiskChart"></div>
+            </figure>
+
+            <figure class="v2-chart-card">
+              <figcaption>
+                <div>
+                  <h3>AI 情绪样本</h3>
+                  <p>机器人报告二次分类后的指示变量</p>
+                </div>
+                <span id="v2SentimentChartMeta"></span>
+              </figcaption>
+              <div class="v2-chart-body" id="v2SentimentChart"></div>
+            </figure>
+          </div>
+
+          <div class="v2-diagnostic-grid">
+            <div class="v2-diagnostic-panel">
+              <div class="v2-diagnostic-head">
+                <h3>信号诊断</h3>
+                <span id="v2SignalMeta"></span>
+              </div>
+              <div class="v2-signal-list" id="v2SignalMetrics"></div>
+            </div>
+            <div class="v2-diagnostic-panel v2-method-panel">
+              <div class="v2-diagnostic-head">
+                <h3>研究口径</h3>
+                <span>可复核</span>
+              </div>
+              <div class="v2-method-list" id="v2MethodFacts"></div>
+            </div>
+          </div>
+
+          <details class="v2-table-details">
+            <summary>
+              <span>四档回测明细</span>
+              <small>含佣金、印花税与滑点</small>
+            </summary>
+            <div class="v2-table-wrap"><table class="v2-table" id="v2ValidationTable"></table></div>
+          </details>
+
+          <p class="v2-footnote">
+            历史模拟不代表未来收益。净值按 5 万本金、100 股整手与交易成本计算。
+          </p>
+        </section>
+      </div>
+
+      <aside class="v2-panel v2-control-panel" id="v2Controls" aria-labelledby="v2ControlsTitle">
+        <div class="v2-control-heading">
+          <span class="v2-kicker">NEW ANALYSIS</span>
+          <h2 id="v2ControlsTitle">运行组合分析</h2>
+          <p>选择快照与风险偏好，生成持仓诊断和调仓参考。</p>
+        </div>
+
+        <form id="v2Form" class="v2-form">
+          <label class="v2-field v2-field-wide">
+            <span>数据快照</span>
+            <select id="v2Snapshot"></select>
+            <small id="v2SnapshotHint">加载中…</small>
+          </label>
+
+          <label class="v2-field">
+            <span>风险档位 <b id="v2RiskValue">5.5</b> · <em id="v2RiskLabel">平衡</em></span>
+            <input id="v2Risk" type="range" min="1" max="10" step="0.5" value="5.5">
+            <small>1 保守 · 5.5 平衡 · 10 激进</small>
+          </label>
+
+          <div class="v2-field-pair">
+            <label class="v2-field">
+              <span>期限</span>
+              <select id="v2Horizon">
+                <option value="1">5 交易日</option>
+                <option value="2" selected>20 交易日</option>
+                <option value="3">60 交易日</option>
+              </select>
+            </label>
+
+            <label class="v2-field">
+              <span>本金（元）</span>
+              <input id="v2Capital" type="number" min="10000" step="10000" value="50000">
+            </label>
+          </div>
+
+          <label class="v2-field">
+            <span>推荐持仓数</span>
+            <select id="v2Positions"></select>
+            <small id="v2PositionsHint">按资金规模给出可执行范围</small>
+          </label>
+
+          <label class="v2-field">
+            <span>模型种子</span>
+            <select id="v2Seeds">
+              <option value="1" selected>1 · 与最终回测一致</option>
+              <option value="3">3 · 更稳健，耗时更长</option>
+              <option value="5">5 · 最稳健，耗时最长</option>
+            </select>
+          </label>
+
+          <label class="v2-field v2-field-wide">
+            <span>当前持仓（可选）</span>
+            <input id="v2Holdings" type="text" autocomplete="off" placeholder="代码:权重，如 600519:0.2,300750:0.15">
+            <small>空仓请留空；权重按组合总资产计算。</small>
+          </label>
+
+          <label class="v2-check">
+            <input id="v2Report" type="checkbox">
+            <span>同时生成 AI 简报</span>
+          </label>
+
+          <button class="primary-button" id="v2Run" type="submit">开始分析</button>
+        </form>
+
+        <div class="v2-status" id="v2JobBar" hidden>
+          <span class="v2-pill" id="v2Pill">排队中</span>
+          <span id="v2Stage">等待开始</span>
+          <span class="v2-muted" id="v2Elapsed"></span>
+        </div>
+        <p class="v2-error" id="v2Error" hidden></p>
+      </aside>
+    </div>
+
+    <section id="v2Result" class="v2-result" hidden>
       <div class="v2-section">
         <h2>概览</h2>
         <div class="v2-grid" id="v2Overview"></div>
@@ -126,22 +226,27 @@
 
       <div class="v2-section">
         <h2 id="v2SelectedTitle">推荐组合</h2>
-        <p class="v2-hint">
-          这是研究建议，不是买入指令。买不买、买几只、各买多少，由你决定。
-        </p>
+        <p class="v2-hint">研究建议，不是买入指令。是否执行、执行多少由你决定。</p>
         <div class="v2-grid" id="v2SelectedSummary"></div>
         <div class="v2-table-wrap"><table class="v2-table" id="v2Selected"></table></div>
+        <div class="v2-grid" id="v2Execution"></div>
         <details class="v2-details">
-          <summary>执行参考：整手与金额（仅供参考）</summary>
+          <summary>执行参考：整手与金额</summary>
           <div class="v2-table-wrap"><table class="v2-table" id="v2SelectedLots"></table></div>
         </details>
+      </div>
+
+      <div class="v2-section" id="v2SentimentSection">
+        <h2>AI 情绪与研究报告</h2>
+        <p class="v2-hint" id="v2SentimentMeta"></p>
+        <div class="v2-grid" id="v2SentimentSummary"></div>
+        <div class="v2-table-wrap"><table class="v2-table" id="v2Sentiment"></table></div>
       </div>
 
       <div class="v2-section" id="v2PartialSection">
         <h2>部分采纳：只买前 N 只</h2>
         <p class="v2-hint">
-          候选名单不是账单。你可以只取前 N 只，并按比例放大到同样的总仓位；
-          放大后单票权重上升，风险随之集中，需要自己确认。
+          候选名单不是账单。按比例放大到同样的总仓位后，单票权重会上升，风险也随之集中。
         </p>
         <div class="v2-table-wrap"><table class="v2-table" id="v2Partial"></table></div>
       </div>
@@ -153,13 +258,14 @@
       </div>
 
       <div class="v2-section">
-        <h2>调仓参考（是否执行由你决定）</h2>
+        <h2>调仓参考</h2>
         <p class="v2-hint" id="v2AdviceMeta"></p>
         <div class="v2-table-wrap"><table class="v2-table" id="v2Advice"></table></div>
       </div>
 
       <div class="v2-section">
         <h2>证据与产出</h2>
+        <div class="v2-grid" id="v2Style"></div>
         <div class="v2-grid" id="v2Evidence"></div>
         <p class="v2-hint" id="v2ReportText"></p>
         <button class="v2-download" id="v2Download" type="button">下载完整 JSON</button>

@@ -1233,3 +1233,222 @@ def factor_sample(
         "rows": rows,
         "columns": columns,
     }
+
+ANALYTICS_DISTRIBUTIONS = [
+    ("mom_20d", "20 日动量", "ratio"),
+    ("vol_20d", "20 日波动率", "ratio"),
+]
+ANALYTICS_CORRELATIONS = [
+    ("ep_ttm", "盈利收益率"),
+    ("bp_ttm", "账面市值比"),
+    ("roe_ttm", "净资产收益率"),
+    ("ni_growth_q", "单季净利润同比"),
+    ("mom_20d", "20 日动量"),
+    ("vol_20d", "20 日波动率"),
+    ("ln_cap", "对数总市值"),
+    ("leverage", "杠杆率"),
+]
+
+
+def _distribution(values: pd.Series, key: str, label: str, unit: str) -> dict:
+    """Summarize a cross-section with transparent 1/99% winsorization."""
+    numeric = (
+        pd.to_numeric(values, errors="coerce")
+        .replace([np.inf, -np.inf], np.nan)
+        .dropna()
+    )
+    if numeric.empty:
+        return {"key": key, "label": label, "unit": unit, "bins": []}
+    lower = float(numeric.quantile(0.01))
+    upper = float(numeric.quantile(0.99))
+    if not math.isfinite(lower) or not math.isfinite(upper) or lower >= upper:
+        lower = float(numeric.min())
+        upper = float(numeric.max())
+    if lower == upper:
+        counts = np.array([len(numeric)], dtype=int)
+        edges = np.array([lower, upper], dtype=float)
+    else:
+        clipped = numeric.clip(lower=lower, upper=upper)
+        counts, edges = np.histogram(clipped, bins=10)
+        counts[0] += int((numeric < lower).sum())
+        counts[-1] += int((numeric > upper).sum())
+    total = int(counts.sum())
+    bins = [
+        {
+            "lower": round(float(edges[index]), 6),
+            "upper": round(float(edges[index + 1]), 6),
+            "count": int(count),
+            "ratio": round(float(count) / total, 6) if total else 0.0,
+        }
+        for index, count in enumerate(counts)
+    ]
+    return {
+        "key": key,
+        "label": label,
+        "unit": unit,
+        "valid_count": int(len(numeric)),
+        "mean": round(float(numeric.mean()), 6),
+        "median": round(float(numeric.median()), 6),
+        "p10": round(float(numeric.quantile(0.10)), 6),
+        "p90": round(float(numeric.quantile(0.90)), 6),
+        "winsor_low": round(lower, 6),
+        "winsor_high": round(upper, 6),
+        "bins": bins,
+    }
+
+
+def factor_analytics_for_api(
+    run_id: str,
+    days: int = 120,
+    derived_dir: Path | None = None,
+) -> dict:
+    """Return a bounded, real-data research slice for the data page charts."""
+    requested_days = max(2, min(int(days), 500))
+    root = factor_root(run_id, derived_dir)
+    database = root / "factors.duckdb"
+    if not database.exists():
+        raise FileNotFoundError(f"未找到因子数据库: {run_id}")
+    connection = duckdb.connect(str(database), read_only=True)
+    try:
+        dates = [
+            str(row[0])
+            for row in connection.execute(
+                "SELECT DISTINCT CAST(date AS VARCHAR) FROM factor_panel ORDER BY 1"
+            ).fetchall()
+        ]
+        if not dates:
+            return {
+                "available": True,
+                "raw_run_id": run_id,
+                "slice": {},
+                "timeline": [],
+            }
+        selected_dates = dates[-requested_days:]
+        start_date = selected_dates[0]
+        end_date = selected_dates[-1]
+        timeline_frame = connection.execute(
+            """
+            SELECT CAST(date AS VARCHAR) AS date,
+                   COUNT(*) AS symbols,
+                   AVG(mom_20d) AS avg_mom_20d,
+                   AVG(CASE WHEN mom_20d IS NOT NULL
+                       THEN CASE WHEN mom_20d > 0 THEN 1.0 ELSE 0.0 END END) AS up_share,
+                   MEDIAN(turn_20d) AS median_turn_20d
+            FROM factor_panel
+            WHERE CAST(date AS VARCHAR) BETWEEN ? AND ?
+            GROUP BY 1 ORDER BY 1
+            """,
+            [start_date, end_date],
+        ).fetchdf()
+        latest = connection.execute(
+            """
+            SELECT symbol, industry, factor_ready, mom_20d, vol_20d,
+                   turn_20d, ln_cap, ep_ttm, bp_ttm, roe_ttm,
+                   ni_growth_q, leverage
+            FROM factor_panel
+            WHERE CAST(date AS VARCHAR) = ?
+            """,
+            [end_date],
+        ).fetchdf()
+    finally:
+        connection.close()
+
+    timeline = [
+        {
+            "date": str(row.date),
+            "symbols": int(row.symbols or 0),
+            "avg_mom_20d": None if pd.isna(row.avg_mom_20d)
+            else round(float(row.avg_mom_20d), 6),
+            "up_share": None if pd.isna(row.up_share)
+            else round(float(row.up_share), 6),
+            "median_turn_20d": None if pd.isna(row.median_turn_20d)
+            else round(float(row.median_turn_20d), 6),
+        }
+        for row in timeline_frame.itertuples(index=False)
+    ]
+
+    latest = latest.copy()
+    latest["industry"] = (
+        latest["industry"].fillna("未分类").replace("", "未分类")
+    )
+    momentum = pd.to_numeric(latest["mom_20d"], errors="coerce")
+    turnover = pd.to_numeric(latest["turn_20d"], errors="coerce")
+    readiness = latest["factor_ready"].fillna(False).astype(bool)
+
+    grouped = (
+        latest.assign(mom_20d=momentum)
+        .groupby("industry", dropna=False)
+        .agg(symbols=("symbol", "count"), median_mom_20d=("mom_20d", "median"))
+        .reset_index()
+        .sort_values(["symbols", "industry"], ascending=[False, True])
+        .head(8)
+    )
+    industry_total = max(1, len(latest))
+    industries = [
+        {
+            "industry": str(row.industry),
+            "symbols": int(row.symbols),
+            "share": round(float(row.symbols) / industry_total, 6),
+            "median_mom_20d": None if pd.isna(row.median_mom_20d)
+            else round(float(row.median_mom_20d), 6),
+        }
+        for row in grouped.itertuples(index=False)
+    ]
+
+    correlation_fields = []
+    matrix: list[list[float | None]] = []
+    corr_frame = latest[[field for field, _ in ANALYTICS_CORRELATIONS]].apply(
+        pd.to_numeric, errors="coerce"
+    )
+    corr_frame = corr_frame.replace([np.inf, -np.inf], np.nan)
+    usable = [
+        field
+        for field in corr_frame.columns
+        if corr_frame[field].notna().sum() >= 30
+    ]
+    if len(usable) >= 2:
+        labels = dict(ANALYTICS_CORRELATIONS)
+        corr = corr_frame[usable].corr(method="pearson", min_periods=30)
+        correlation_fields = [
+            {"key": field, "label": labels[field]} for field in usable
+        ]
+        matrix = [
+            [
+                None if pd.isna(value) else round(float(value), 4)
+                for value in corr.loc[field].tolist()
+            ]
+            for field in usable
+        ]
+
+    return {
+        "available": True,
+        "raw_run_id": run_id,
+        "slice": {
+            "requested_days": requested_days,
+            "actual_days": len(selected_dates),
+            "start": start_date,
+            "end": end_date,
+            "symbol_days": int(timeline_frame["symbols"].sum())
+            if not timeline_frame.empty else 0,
+            "avg_symbols": int(round(float(timeline_frame["symbols"].mean())))
+            if not timeline_frame.empty else 0,
+        },
+        "latest": {
+            "symbols": int(len(latest)),
+            "factor_ready_ratio": round(float(readiness.mean()), 6)
+            if len(readiness) else 0.0,
+            "positive_mom_share": round(float((momentum.dropna() > 0).mean()), 6)
+            if momentum.notna().any() else None,
+            "median_mom_20d": round(float(momentum.median()), 6)
+            if momentum.notna().any() else None,
+            "median_turn_20d": round(float(turnover.median()), 6)
+            if turnover.notna().any() else None,
+        },
+        "timeline": timeline,
+        "distributions": [
+            _distribution(latest[key], key, label, unit)
+            for key, label, unit in ANALYTICS_DISTRIBUTIONS
+        ],
+        "industries": industries,
+        "correlation": {"fields": correlation_fields, "matrix": matrix},
+    }

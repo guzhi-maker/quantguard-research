@@ -1,0 +1,4 @@
+﻿strategy,annual_return,volatility,sharpe,max_drawdown
+排序·保守,9.5,16.1,0.46,-28
+排序·平衡,19.1,25.4,0.67,-39.8
+等权基准,28.1,28.2,0.93,-32.6

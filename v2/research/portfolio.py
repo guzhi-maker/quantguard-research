@@ -269,6 +269,11 @@ def optimize_cvar(
     weights = pd.Series(result.x[:n], index=symbols).clip(lower=0.0)
     weights[weights < MIN_POSITION] = 0.0
     weights = _apply_risk_target(weights, scenarios, preference, baseline)
+    # 线性规划不限制持仓个数：先定权重再剪尾，保留风险预算刚算出的总仓位
+    gross = float(weights.sum())
+    weights = _truncate_positions(weights, int(preference.risk["positions"]))
+    if gross > 0 and float(weights.sum()) > 0:
+        weights = _renormalize_to_gross(weights, gross, effective_single_cap(preference))
     portfolio = _finalize(
         weights,
         expected,
@@ -436,6 +441,58 @@ def round_to_lots(weights: pd.Series, prices: pd.Series, capital: float, lot_siz
     return pd.Series(lots, dtype=int).sort_values(ascending=False)
 
 
+def _buffer_selection(
+    order: pd.Index,
+    previous: pd.Series,
+    rank: pd.Series,
+    count: int,
+    entry_pct: float = 0.20,
+    exit_pct: float = 0.50,
+    min_hold_days: int = 0,
+    date=None,
+    held_since: dict | None = None,
+) -> list[str]:
+    """换手缓冲：只在“保留谁”的层面生效，输出名单长度不超过 count。
+
+    旧仓排名仍在 exit_pct 内（或未满最短持有期）则保留；空出的名额
+    由排名在 entry_pct 以内的新股票补齐。输出一定不超过目标持仓数，
+    避免旧仓与新仓取并集后持仓数无限膨胀。
+    """
+    eligible = set(order)
+    rank = rank.reindex(order).astype(float) if rank is not None else pd.Series(dtype=float)
+    keep: list[str] = []
+    for symbol in previous[previous > 0].index:
+        symbol = str(symbol)
+        if symbol not in eligible:
+            continue
+        percentile = float(rank.get(symbol, 1.0))
+        age = None
+        if date is not None and held_since:
+            since = held_since.get(symbol)
+            if since is not None:
+                age = (pd.Timestamp(date) - pd.Timestamp(since)).days
+        young = age is not None and int(min_hold_days) > 0 and age < int(min_hold_days)
+        if young or percentile >= float(exit_pct):
+            keep.append(symbol)
+    keep.sort(key=lambda symbol: -float(rank.get(symbol, 0.0)))
+    chosen = keep[:count]
+    for symbol in order:
+        if len(chosen) >= count:
+            break
+        symbol = str(symbol)
+        if symbol in chosen:
+            continue
+        if float(rank.get(symbol, 0.0)) >= float(entry_pct):
+            chosen.append(symbol)
+    for symbol in order:
+        if len(chosen) >= count:
+            break
+        symbol = str(symbol)
+        if symbol not in chosen:
+            chosen.append(symbol)
+    return chosen
+
+
 def select_rank_portfolio(
     expected: pd.Series,
     scenarios: pd.DataFrame,
@@ -446,11 +503,18 @@ def select_rank_portfolio(
     industries: pd.Series | None = None,
     costs: CostConfig | None = None,
     baseline: pd.Series | None = None,
+    previous: pd.Series | None = None,
+    rank: pd.Series | None = None,
+    entry_pct: float = 0.20,
+    exit_pct: float = 0.50,
+    min_hold_days: int = 0,
+    date: pd.Timestamp | None = None,
+    held_since: dict | None = None,
 ) -> Portfolio:
     """排序选股 + 逆波动加权 + 风险目标缩放。
 
-    先按预期收益取前 N 只，再在组内分配权重。相比全样本优化，
-    这种做法不会被估计误差最大化的权重放大。
+    先按预期收益取前 N 只，再在组内分配权重。传入 previous 时启用换手缓冲：
+    缓冲只决定“保留哪几只”，名单始终不超过 N 只，不会把旧仓叠加进新仓。
     """
     costs = costs or CostConfig()
     universe = expected.dropna()
@@ -460,8 +524,25 @@ def select_rank_portfolio(
         return _empty_portfolio(preference, status="no_tradable")
 
     count = max(1, min(int(preference.risk["positions"]), len(universe)))
-    chosen = universe.sort_values(ascending=False).head(count).index
-    cap = float(preference.risk["single_cap"])
+    order = universe.sort_values(ascending=False).index
+    if previous is not None and rank is not None:
+        chosen_list = _buffer_selection(
+            order,
+            previous,
+            rank,
+            count=count,
+            entry_pct=entry_pct,
+            exit_pct=exit_pct,
+            min_hold_days=min_hold_days,
+            date=date,
+            held_since=held_since,
+        )
+    else:
+        chosen_list = [str(symbol) for symbol in order[:count]]
+    if not chosen_list:
+        return _empty_portfolio(preference, status="no_candidate")
+    chosen = pd.Index(chosen_list)
+    cap = effective_single_cap(preference)
     industry_cap = float(preference.risk["industry_cap"])
 
     excess = excess_scenarios(scenarios.reindex(columns=chosen).fillna(0.0))
@@ -506,6 +587,10 @@ def select_rank_portfolio(
     )
     if prices is not None:
         portfolio.lots = round_to_lots(portfolio.weights, prices, capital)
+    portfolio.diagnostics["single_cap_effective"] = round(cap, 4)
+    if previous is not None and rank is not None:
+        portfolio.diagnostics["buffer"] = True
+        portfolio.diagnostics["target_positions"] = int(count)
     portfolio.diagnostics["mode"] = "rank"
     return portfolio
 
@@ -558,7 +643,23 @@ def build_portfolio(
     costs: CostConfig | None = None,
     previous: pd.Series | None = None,
     baseline: pd.Series | None = None,
+    rank: pd.Series | None = None,
+    entry_pct: float = 0.20,
+    exit_pct: float = 0.50,
+    min_hold_days: int = 0,
+    date: pd.Timestamp | None = None,
+    held_since: dict | None = None,
 ) -> Portfolio:
+    """统一入口：index/rank 用规则法，optimize 用 CVaR 线性规划。"""
+    affordable_removed = 0
+    if prices is not None and capital > 0 and not expected.empty:
+        count = max(1, int(preference.risk["positions"]))
+        budget = max(0.0, 1.0 - float(preference.risk["cash_floor"]))
+        price_cap = capital * budget / (count * LOT_SIZE) * 0.98
+        allowed = prices.reindex(expected.index).le(price_cap).fillna(False)
+        if allowed.any():
+            affordable_removed = int((~allowed).sum())
+            expected = expected[allowed]
     if mode == "index":
         portfolio = select_index_portfolio(
             expected,
@@ -571,10 +672,12 @@ def build_portfolio(
             costs=costs,
             baseline=baseline,
         )
+        portfolio.diagnostics["lot_unaffordable"] = affordable_removed
         if previous is not None and float(previous.abs().sum()) > 0:
             portfolio = _limit_turnover(
                 portfolio, previous, scenarios, expected, preference, costs, baseline=baseline
             )
+            portfolio.diagnostics["lot_unaffordable"] = affordable_removed
         return portfolio
     if mode == "rank":
         portfolio = select_rank_portfolio(
@@ -587,13 +690,22 @@ def build_portfolio(
             industries=industries,
             costs=costs,
             baseline=baseline,
+            previous=previous,
+            rank=rank,
+            entry_pct=entry_pct,
+            exit_pct=exit_pct,
+            min_hold_days=min_hold_days,
+            date=date,
+            held_since=held_since,
         )
+        portfolio.diagnostics["lot_unaffordable"] = affordable_removed
         if previous is not None and float(previous.abs().sum()) > 0:
             portfolio = _limit_turnover(
                 portfolio, previous, scenarios, expected, preference, costs, baseline=baseline
             )
+            portfolio.diagnostics["lot_unaffordable"] = affordable_removed
         return portfolio
-    return optimize_cvar(
+    portfolio = optimize_cvar(
         expected,
         scenarios,
         preference,
@@ -603,6 +715,8 @@ def build_portfolio(
         industries=industries,
         baseline=baseline,
     )
+    portfolio.diagnostics["lot_unaffordable"] = affordable_removed
+    return portfolio
 
 
 def _limit_turnover(
@@ -614,23 +728,33 @@ def _limit_turnover(
     costs: CostConfig | None = None,
     baseline: pd.Series | None = None,
 ) -> Portfolio:
-    """排序模式下也用换手上限约束：按比例混合旧仓与新仓。"""
+    """排序模式下用换手上限约束：新旧仓按比例混合，然后硬性截断到目标持仓数。
+
+    只混合不截断会让名单变成“旧仓 ∪ 新仓”，持仓数逐期膨胀；
+    这里先混合降低换手，再截断为权重最大的 N 只并恢复到目标总仓位。
+    """
     costs = costs or CostConfig()
+    count = max(1, int(preference.risk["positions"]))
+    cap = float(preference.horizon["turnover_cap"])
+    cap_weight = effective_single_cap(preference)
     universe = portfolio.weights.index.union(previous.index)
     target = portfolio.weights.reindex(universe).fillna(0.0)
     base = previous.reindex(universe).fillna(0.0)
     turnover = float((target - base).abs().sum())
-    cap = float(preference.horizon["turnover_cap"])
     if turnover <= cap or turnover <= 1e-9:
         return portfolio
     alpha = max(0.0, min(1.0, cap / turnover))
     blended = base * (1.0 - alpha) + target * alpha
     blended = blended[blended > 0]
+    blended = _truncate_positions(blended, count)
+    gross = float(portfolio.weights.sum())
+    blended = _renormalize_to_gross(blended, gross, cap_weight)
     updated = _finalize(
         blended, expected, scenarios, costs, preference, status="ok", previous=base, baseline=baseline
     )
     updated.diagnostics["turnover_limited"] = round(alpha, 4)
     updated.diagnostics["mode"] = "rank"
+    updated.diagnostics["target_positions"] = int(count)
     return updated
 
 
@@ -647,6 +771,8 @@ def build_ladder(
     """一次解出风险阶梯上的全部组合（各档独立求解，不互相约束）。"""
     costs = costs or CostConfig()
     portfolios: list[Portfolio] = []
+    # 超额基准必须来自候选全集，否则等权小组合的超额恒为 0、CVaR 失真
+    baseline = scenarios.mean(axis=1) if not scenarios.empty else None
     for preference in preferences:
         portfolio = optimize_cvar(
             expected,
@@ -656,7 +782,9 @@ def build_ladder(
             previous=None,
             costs=costs,
             industries=industries,
+            baseline=baseline,
         )
+
         if prices is not None:
             portfolio.lots = round_to_lots(portfolio.weights, prices, capital)
         portfolios.append(portfolio)
@@ -746,3 +874,194 @@ def industry_exposure(weights: pd.Series, industries: pd.Series) -> pd.Series:
         return pd.Series(dtype=float)
     groups = industries.reindex(weights.index).fillna("未分类")
     return weights.groupby(groups).sum().sort_values(ascending=False)
+
+
+def effective_single_cap(preference) -> float:
+    """单票上限至少要等于 1/持仓数，否则满仓约束不可行。"""
+    count = max(1, int(preference.risk["positions"]))
+    return max(float(preference.risk["single_cap"]), 1.0 / count)
+
+
+def _truncate_positions(weights: pd.Series, count: int) -> pd.Series:
+    """只保留权重最大的 count 只，避免缓冲/混合把持仓数越滚越多。"""
+    active = weights[weights > 0].sort_values(ascending=False)
+    if count <= 0 or active.empty:
+        return active.iloc[:0]
+    return active.head(min(int(count), len(active)))
+
+
+def _renormalize_to_gross(weights: pd.Series, gross: float, cap: float) -> pd.Series:
+    """把持仓权重缩放到目标总仓位，同时保持单票上限。"""
+    if weights.empty or float(weights.sum()) <= 0 or gross <= 0:
+        return weights
+    out = weights / float(weights.sum()) * float(gross)
+    for _ in range(20):
+        over = out > cap + 1e-12
+        if not over.any():
+            break
+        out[over] = cap
+        rest = (out > 0) & ~over
+        gap = float(gross) - float(out.sum())
+        if gap <= 1e-12 or not rest.any():
+            break
+        out[rest] = out[rest] + gap * out[rest] / float(out[rest].sum())
+    return out
+
+
+@dataclass
+class LotPlan:
+    """整手成交计划：目标权重 -> 实际能买的股数、金额、费用与剩余现金。"""
+
+    lots: pd.Series
+    values: pd.Series
+    fees: pd.Series
+    weights: pd.Series
+    invested: float
+    fees_total: float
+    cash: float
+    cash_weight: float
+    capital: float
+    skipped: list = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return {
+            "capital": round(float(self.capital), 2),
+            "lots": {str(key): int(value) for key, value in self.lots.items()},
+            "values": {str(key): round(float(value), 2) for key, value in self.values.items()},
+            "fees": {str(key): round(float(value), 2) for key, value in self.fees.items()},
+            "weights": {str(key): round(float(value), 6) for key, value in self.weights.items()},
+            "invested": round(float(self.invested), 2),
+            "fees_total": round(float(self.fees_total), 2),
+            "cash": round(float(self.cash), 2),
+            "cash_weight": round(float(self.cash_weight), 4),
+            "positions": int(len(self.lots)),
+            "skipped": list(self.skipped),
+        }
+
+
+def trade_fee(value: float, costs: CostConfig) -> float:
+    """单笔买入费用：佣金（含最低 5 元）+ 过户费 + 滑点。"""
+    if value <= 0:
+        return 0.0
+    commission = max(float(costs.min_commission), value * float(costs.commission_rate))
+    return commission + value * (float(costs.transfer_fee_rate) + float(costs.slippage_rate))
+
+
+def allocate_lots(
+    weights: pd.Series,
+    prices: pd.Series,
+    capital: float,
+    lot_size: int = LOT_SIZE,
+    costs: CostConfig | None = None,
+    cash_buffer: float = 0.01,
+    max_weight: float | None = None,
+) -> LotPlan:
+    """把目标权重转成可下单的整手方案。
+
+    与 ``round_to_lots`` 的区别：这里先按目标金额取整手，再用剩余现金
+    按“距目标金额最远”的顺序逐手补仓，并把最低佣金计入预算。
+    返回实际成交金额、成交后权重和现金，供小资金账户直接照单执行。
+    """
+    costs = costs or CostConfig()
+    capital = float(capital)
+    budget = max(0.0, capital * (1.0 - max(0.0, float(cash_buffer))))
+    cap_value = float(max_weight) * capital if max_weight is not None and max_weight > 0 else None
+    order = weights[weights > 0].sort_values(ascending=False)
+    lots: dict[str, int] = {}
+    values: dict[str, float] = {}
+    fees: dict[str, float] = {}
+    skipped: list[str] = []
+    prices_clean: dict[str, float] = {}
+    remaining = budget
+    if capital <= 0 or order.empty:
+        return LotPlan(
+            lots=pd.Series(dtype=int),
+            values=pd.Series(dtype=float),
+            fees=pd.Series(dtype=float),
+            weights=pd.Series(dtype=float),
+            invested=0.0,
+            fees_total=0.0,
+            cash=capital,
+            cash_weight=1.0,
+            capital=capital,
+        )
+    for symbol in order.index:
+        try:
+            price = float(prices.get(symbol, np.nan))
+        except (TypeError, ValueError):
+            price = float("nan")
+        if not math.isfinite(price) or price <= 0:
+            skipped.append(str(symbol))
+            continue
+        prices_clean[str(symbol)] = price
+        lot_value = price * lot_size
+        target = float(order.loc[symbol]) * capital
+        count = int(math.floor(target / lot_value + 1e-9))
+        if cap_value is not None:
+            count = min(count, int(math.floor(cap_value / lot_value + 1e-9)))
+        while count > 0 and count * lot_value + trade_fee(count * lot_value, costs) > remaining + 1e-9:
+            count -= 1
+        if count <= 0:
+            if lot_value + trade_fee(lot_value, costs) > target:
+                skipped.append(str(symbol))
+            continue
+        amount = count * lot_value
+        lots[str(symbol)] = count
+        values[str(symbol)] = amount
+        fees[str(symbol)] = trade_fee(amount, costs)
+        remaining -= amount + fees[str(symbol)]
+    # 剩余现金逐手补仓：优先补距目标金额最远的标的
+    for _ in range(500):
+        best_symbol = None
+        best_gap = 0.0
+        for symbol, price in prices_clean.items():
+            lot_value = price * lot_size
+            extra_fee = trade_fee(lot_value, costs)
+            if lot_value + extra_fee > remaining + 1e-9:
+                continue
+            if cap_value is not None and values.get(symbol, 0.0) + lot_value > cap_value + 1e-9:
+                continue
+            target = float(order.get(symbol, 0.0)) * capital
+            gap = target - values.get(symbol, 0.0)
+            if gap <= 0:
+                continue
+            ratio = gap / lot_value
+            if ratio > best_gap:
+                best_gap = ratio
+                best_symbol = symbol
+        if best_symbol is None:
+            break
+        price = prices_clean[best_symbol]
+        lot_value = price * lot_size
+        old_value = values.get(best_symbol, 0.0)
+        new_value = old_value + lot_value
+        new_fee = trade_fee(new_value, costs)
+        old_fee = fees.get(best_symbol, 0.0)
+        delta = lot_value + new_fee - old_fee
+        if delta > remaining + 1e-9:
+            break
+        lots[best_symbol] = lots.get(best_symbol, 0) + 1
+        values[best_symbol] = new_value
+        fees[best_symbol] = new_fee
+        remaining -= delta
+        if best_symbol in skipped:
+            skipped.remove(best_symbol)
+    lot_series = pd.Series(lots, dtype=int).sort_values(ascending=False) if lots else pd.Series(dtype=int)
+    value_series = pd.Series(values, dtype=float) if values else pd.Series(dtype=float)
+    fee_series = pd.Series(fees, dtype=float) if fees else pd.Series(dtype=float)
+    invested = float(value_series.sum()) if len(value_series) else 0.0
+    fees_total = float(fee_series.sum()) if len(fee_series) else 0.0
+    cash = capital - invested - fees_total
+    exec_weights = value_series / capital if capital > 0 and len(value_series) else pd.Series(dtype=float)
+    return LotPlan(
+        lots=lot_series,
+        values=value_series,
+        fees=fee_series,
+        weights=exec_weights,
+        invested=invested,
+        fees_total=fees_total,
+        cash=max(0.0, cash),
+        cash_weight=max(0.0, cash) / capital if capital > 0 else 1.0,
+        capital=capital,
+        skipped=skipped,
+    )

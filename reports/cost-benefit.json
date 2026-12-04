@@ -1,0 +1,458 @@
+{
+  "timing": {
+    "measured_at": "2026-12-04T19:10:00+08:00",
+    "machine_note": "local Windows machine, single run, seeds=1",
+    "training": {
+      "seconds": 1387.7,
+      "minutes": 23.13,
+      "command": "python v2/cli.py run --risk 5.5 --horizon 2 --capital 50000 --seeds 1 --out reports/cost-probe-run.json",
+      "output": "reports/cost-probe-run.json",
+      "acceptance_passed": true
+    },
+    "backtest": {
+      "seconds": 31.6,
+      "minutes": 0.53,
+      "command": "python v2/cli.py backtest --horizon 2 --risks 8.5 --modes rank --seeds 1 --capital 50000 --neutral-style --score-cache reports/v2-final-scores-h2.csv --out reports/cost-probe-bias0.json --sentiment-bias 0",
+      "output": "reports/cost-probe-bias0.json"
+    }
+  },
+  "ai_bias": {
+    "with_bias_1_5pp": {
+      "annual_return": 0.436773,
+      "max_drawdown": -0.292266,
+      "sharpe": 1.4101,
+      "final_nav": 3.92842,
+      "final_cny": 196421.0
+    },
+    "without_bias": {
+      "annual_return": 0.436773,
+      "max_drawdown": -0.292266,
+      "sharpe": 1.4101,
+      "final_nav": 3.92842,
+      "final_cny": 196421.0
+    },
+    "delta_annual_return_pp": 0.0,
+    "delta_final_cny": 0.0,
+    "reach_dates": 10,
+    "best_rank_min": 34,
+    "best_rank_max": 533,
+    "required_bias_min_pp": 1.09,
+    "required_bias_max_pp": 7.17,
+    "configured_bias_pp": 1.5,
+    "positive_records": 0,
+    "note": "Positive bias never fires (0 positive verdicts); negative bias only demotes stocks ranked 34-533, far outside top 8."
+  },
+  "run_id": "RAW-20261110-225213-E359DC",
+  "api": {
+    "probe": {
+      "run_id": "RAW-20261110-225213-E359DC",
+      "as_of": "2026-11-10",
+      "requested_model": "deepseek-chat",
+      "base_url": "https://api.deepseek.com",
+      "probed_at": "2026-12-04T19:08:57",
+      "symbols": 3,
+      "api_calls": 6,
+      "prompt_tokens": 2246,
+      "completion_tokens": 1437,
+      "total_tokens": 3683,
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 2246,
+      "cache_hit_rate": 0.0,
+      "avg_report_seconds": 3.19,
+      "avg_verdict_seconds": 1.14
+    },
+    "hist_reports": 248,
+    "hist_avg_report_chars": 658.1,
+    "probe_avg_report_chars": 707,
+    "length_ratio": 0.931,
+    "est_prompt_tokens": 178137,
+    "est_completion_tokens": 110579,
+    "cost_peak_cny": 1.2409,
+    "cost_idle_cny": 0.6205,
+    "per_report_peak_cny": 0.005,
+    "per_report_idle_cny": 0.0025
+  },
+  "trading": {
+    "years": 3.78,
+    "final_equity": 196421.0,
+    "net_profit": 146421.0,
+    "gross_profit": 150779.72,
+    "net_profit_after_all_costs": 146419.76,
+    "fees_cny": 4358.72,
+    "fee_share_of_gross": 0.0289,
+    "fee_drag_annual": 0.012986,
+    "annual_turnover": 5.3539,
+    "rebalances": 46,
+    "paid_rebalances": 45,
+    "avg_fee_cny": 96.86,
+    "median_fee_cny": 87.25,
+    "max_fee_cny": 270.23,
+    "annual_fee_cny": 1153.1,
+    "yearly": [
+      {
+        "year": "2023",
+        "start": 50000.0,
+        "end": 58094.15,
+        "pnl": 8094.15
+      },
+      {
+        "year": "2024",
+        "start": 58094.15,
+        "end": 78733.9,
+        "pnl": 20639.75
+      },
+      {
+        "year": "2025",
+        "start": 78733.9,
+        "end": 135422.25,
+        "pnl": 56688.35
+      },
+      {
+        "year": "2026",
+        "start": 135422.25,
+        "end": 196421.0,
+        "pnl": 60998.75
+      }
+    ],
+    "benchmark_final": 84145.28,
+    "excess_profit": 112275.72,
+    "excess_profit_after_all_costs": 112274.48
+  },
+  "ratios": {
+    "api_share_of_net_profit": 8e-06,
+    "api_share_of_gross_profit": 8e-06,
+    "trading_share_of_gross_profit": 0.0289,
+    "total_cost_share_of_net_profit": 0.0298,
+    "profit_per_api_yuan": 117995.8,
+    "api_probe_cost_cny": 0.015988,
+    "net_profit_to_total_cost": 33.58,
+    "trading_to_api_multiple": 3512.5,
+    "api_price_multiple_to_1pct_net_profit": 1180.0,
+    "excess_profit_to_total_cost": 25.75,
+    "api_share_of_excess_profit": 1.1e-05
+  },
+  "fee_rows": [
+    {
+      "date": "2023-01-31",
+      "pre_fee_equity": 50000.0,
+      "post_fee_equity": 49912.75,
+      "cost_rate": 0.001745,
+      "fee_cny": 87.25
+    },
+    {
+      "date": "2023-02-28",
+      "pre_fee_equity": 49542.71,
+      "post_fee_equity": 49468.3,
+      "cost_rate": 0.001502,
+      "fee_cny": 74.41
+    },
+    {
+      "date": "2023-03-31",
+      "pre_fee_equity": 51579.33,
+      "post_fee_equity": 51465.7,
+      "cost_rate": 0.002203,
+      "fee_cny": 113.63
+    },
+    {
+      "date": "2023-04-28",
+      "pre_fee_equity": 56046.54,
+      "post_fee_equity": 56013.75,
+      "cost_rate": 0.000585,
+      "fee_cny": 32.79
+    },
+    {
+      "date": "2023-05-31",
+      "pre_fee_equity": 56437.75,
+      "post_fee_equity": 56318.55,
+      "cost_rate": 0.002112,
+      "fee_cny": 119.2
+    },
+    {
+      "date": "2023-06-30",
+      "pre_fee_equity": 61094.56,
+      "post_fee_equity": 60978.3,
+      "cost_rate": 0.001903,
+      "fee_cny": 116.26
+    },
+    {
+      "date": "2023-07-31",
+      "pre_fee_equity": 57862.28,
+      "post_fee_equity": 57787.75,
+      "cost_rate": 0.001288,
+      "fee_cny": 74.53
+    },
+    {
+      "date": "2023-08-31",
+      "pre_fee_equity": 54668.74,
+      "post_fee_equity": 54620.25,
+      "cost_rate": 0.000887,
+      "fee_cny": 48.49
+    },
+    {
+      "date": "2023-09-28",
+      "pre_fee_equity": 55435.27,
+      "post_fee_equity": 55400.4,
+      "cost_rate": 0.000629,
+      "fee_cny": 34.87
+    },
+    {
+      "date": "2023-10-31",
+      "pre_fee_equity": 55591.43,
+      "post_fee_equity": 55584.7,
+      "cost_rate": 0.000121,
+      "fee_cny": 6.73
+    },
+    {
+      "date": "2023-11-30",
+      "pre_fee_equity": 58396.23,
+      "post_fee_equity": 58318.15,
+      "cost_rate": 0.001337,
+      "fee_cny": 78.08
+    },
+    {
+      "date": "2023-12-29",
+      "pre_fee_equity": 58094.15,
+      "post_fee_equity": 58094.15,
+      "cost_rate": 0.0,
+      "fee_cny": 0.0
+    },
+    {
+      "date": "2024-01-31",
+      "pre_fee_equity": 50897.14,
+      "post_fee_equity": 50806.85,
+      "cost_rate": 0.001774,
+      "fee_cny": 90.29
+    },
+    {
+      "date": "2024-02-29",
+      "pre_fee_equity": 52230.88,
+      "post_fee_equity": 52177.6,
+      "cost_rate": 0.00102,
+      "fee_cny": 53.28
+    },
+    {
+      "date": "2024-03-29",
+      "pre_fee_equity": 59305.57,
+      "post_fee_equity": 59199.95,
+      "cost_rate": 0.001781,
+      "fee_cny": 105.62
+    },
+    {
+      "date": "2024-04-30",
+      "pre_fee_equity": 59289.95,
+      "post_fee_equity": 59238.9,
+      "cost_rate": 0.000861,
+      "fee_cny": 51.05
+    },
+    {
+      "date": "2024-05-31",
+      "pre_fee_equity": 60628.87,
+      "post_fee_equity": 60526.1,
+      "cost_rate": 0.001695,
+      "fee_cny": 102.77
+    },
+    {
+      "date": "2024-06-28",
+      "pre_fee_equity": 61944.14,
+      "post_fee_equity": 61827.75,
+      "cost_rate": 0.001879,
+      "fee_cny": 116.39
+    },
+    {
+      "date": "2024-07-31",
+      "pre_fee_equity": 63123.75,
+      "post_fee_equity": 63062.9,
+      "cost_rate": 0.000964,
+      "fee_cny": 60.85
+    },
+    {
+      "date": "2024-08-30",
+      "pre_fee_equity": 64311.93,
+      "post_fee_equity": 64225.75,
+      "cost_rate": 0.00134,
+      "fee_cny": 86.18
+    },
+    {
+      "date": "2024-09-30",
+      "pre_fee_equity": 77173.74,
+      "post_fee_equity": 77116.25,
+      "cost_rate": 0.000745,
+      "fee_cny": 57.49
+    },
+    {
+      "date": "2024-10-31",
+      "pre_fee_equity": 81316.26,
+      "post_fee_equity": 81260.8,
+      "cost_rate": 0.000682,
+      "fee_cny": 55.46
+    },
+    {
+      "date": "2024-11-29",
+      "pre_fee_equity": 86146.76,
+      "post_fee_equity": 86080.0,
+      "cost_rate": 0.000775,
+      "fee_cny": 66.76
+    },
+    {
+      "date": "2024-12-31",
+      "pre_fee_equity": 78798.04,
+      "post_fee_equity": 78733.9,
+      "cost_rate": 0.000814,
+      "fee_cny": 64.14
+    },
+    {
+      "date": "2025-01-27",
+      "pre_fee_equity": 77848.87,
+      "post_fee_equity": 77740.35,
+      "cost_rate": 0.001394,
+      "fee_cny": 108.52
+    },
+    {
+      "date": "2025-02-28",
+      "pre_fee_equity": 83915.35,
+      "post_fee_equity": 83844.95,
+      "cost_rate": 0.000839,
+      "fee_cny": 70.4
+    },
+    {
+      "date": "2025-03-31",
+      "pre_fee_equity": 84269.93,
+      "post_fee_equity": 84240.35,
+      "cost_rate": 0.000351,
+      "fee_cny": 29.58
+    },
+    {
+      "date": "2025-04-30",
+      "pre_fee_equity": 86186.14,
+      "post_fee_equity": 86085.65,
+      "cost_rate": 0.001166,
+      "fee_cny": 100.49
+    },
+    {
+      "date": "2025-05-30",
+      "pre_fee_equity": 91246.92,
+      "post_fee_equity": 91106.4,
+      "cost_rate": 0.00154,
+      "fee_cny": 140.52
+    },
+    {
+      "date": "2025-06-30",
+      "pre_fee_equity": 97781.4,
+      "post_fee_equity": 97655.65,
+      "cost_rate": 0.001286,
+      "fee_cny": 125.75
+    },
+    {
+      "date": "2025-07-31",
+      "pre_fee_equity": 106596.68,
+      "post_fee_equity": 106503.3,
+      "cost_rate": 0.000876,
+      "fee_cny": 93.38
+    },
+    {
+      "date": "2025-08-29",
+      "pre_fee_equity": 120283.32,
+      "post_fee_equity": 120202.85,
+      "cost_rate": 0.000669,
+      "fee_cny": 80.47
+    },
+    {
+      "date": "2025-09-30",
+      "pre_fee_equity": 129560.82,
+      "post_fee_equity": 129323.85,
+      "cost_rate": 0.001829,
+      "fee_cny": 236.97
+    },
+    {
+      "date": "2025-10-31",
+      "pre_fee_equity": 137781.8,
+      "post_fee_equity": 137630.65,
+      "cost_rate": 0.001097,
+      "fee_cny": 151.15
+    },
+    {
+      "date": "2025-11-28",
+      "pre_fee_equity": 134508.85,
+      "post_fee_equity": 134497.15,
+      "cost_rate": 8.7e-05,
+      "fee_cny": 11.7
+    },
+    {
+      "date": "2025-12-31",
+      "pre_fee_equity": 135522.13,
+      "post_fee_equity": 135422.25,
+      "cost_rate": 0.000737,
+      "fee_cny": 99.88
+    },
+    {
+      "date": "2026-01-30",
+      "pre_fee_equity": 159024.3,
+      "post_fee_equity": 158829.5,
+      "cost_rate": 0.001225,
+      "fee_cny": 194.8
+    },
+    {
+      "date": "2026-02-27",
+      "pre_fee_equity": 166524.53,
+      "post_fee_equity": 166284.4,
+      "cost_rate": 0.001442,
+      "fee_cny": 240.13
+    },
+    {
+      "date": "2026-03-31",
+      "pre_fee_equity": 152776.44,
+      "post_fee_equity": 152603.8,
+      "cost_rate": 0.00113,
+      "fee_cny": 172.64
+    },
+    {
+      "date": "2026-04-30",
+      "pre_fee_equity": 169105.77,
+      "post_fee_equity": 168940.55,
+      "cost_rate": 0.000977,
+      "fee_cny": 165.22
+    },
+    {
+      "date": "2026-05-29",
+      "pre_fee_equity": 174677.58,
+      "post_fee_equity": 174407.35,
+      "cost_rate": 0.001547,
+      "fee_cny": 270.23
+    },
+    {
+      "date": "2026-06-30",
+      "pre_fee_equity": 148653.39,
+      "post_fee_equity": 148557.95,
+      "cost_rate": 0.000642,
+      "fee_cny": 95.44
+    },
+    {
+      "date": "2026-07-31",
+      "pre_fee_equity": 150841.94,
+      "post_fee_equity": 150799.55,
+      "cost_rate": 0.000281,
+      "fee_cny": 42.39
+    },
+    {
+      "date": "2026-08-31",
+      "pre_fee_equity": 183762.5,
+      "post_fee_equity": 183614.2,
+      "cost_rate": 0.000807,
+      "fee_cny": 148.3
+    },
+    {
+      "date": "2026-09-30",
+      "pre_fee_equity": 178566.21,
+      "post_fee_equity": 178529.6,
+      "cost_rate": 0.000205,
+      "fee_cny": 36.61
+    },
+    {
+      "date": "2026-10-13",
+      "pre_fee_equity": 182606.66,
+      "post_fee_equity": 182559.0,
+      "cost_rate": 0.000261,
+      "fee_cny": 47.66
+    }
+  ]
+}

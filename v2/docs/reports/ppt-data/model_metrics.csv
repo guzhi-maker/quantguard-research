@@ -1,0 +1,12 @@
+﻿metric,value
+rank_ic,0.0814
+ic_ir,1.89
+ic_win_rate,0.6988
+independent_ic,0.0818
+independent_ic_dates,26
+theoretical_independent_windows,47
+p10_breach_raw,0.1334
+p90_breach_raw,0.1429
+p10_breach_aci,0.1019
+p90_breach_aci,0.1004
+train_rows,2597004

@@ -61,7 +61,29 @@ MARKET_FEATURES: tuple[FeatureSpec, ...] = (
     FeatureSpec("cross_section_dispersion", "截面离散度", "20 日收益截面标准差", "市场状态"),
 )
 
-STOCK_FEATURES = tuple(spec.name for spec in FEATURE_SPECS)
+# 标准多因子面板（成员 C 清单）：由 data_agent.factor_panel 按公告日滚动 TTM 生成。
+# 这里只声明供模型使用的因子；beta_20d / ln_cap 仅用于风格中性化，不进模型。
+FACTOR_PANEL_SPECS: tuple[FeatureSpec, ...] = (
+    FeatureSpec("ep_ttm", "盈利收益率", "净利润TTM / 总市值", "价值"),
+    FeatureSpec("bp_ttm", "账面市值比", "归母净资产TTM / 总市值", "价值"),
+    FeatureSpec("sp_ttm", "营收市值比", "营业收入TTM / 总市值", "价值"),
+    FeatureSpec("cfp_ttm", "现金流市值比", "经营现金流TTM / 总市值", "价值"),
+    FeatureSpec("div_yield", "股息率", "近 12 个月分红 / 总市值", "价值"),
+    FeatureSpec("roe_ttm", "净资产收益率", "净利润TTM / 平均净资产", "质量"),
+    FeatureSpec("roa_ttm", "总资产收益率", "净利润TTM / 平均总资产", "质量"),
+    FeatureSpec("gross_margin", "毛利率", "(营收 - 营业成本)/营收", "质量"),
+    FeatureSpec("net_margin", "净利率", "净利润TTM / 营收TTM", "质量"),
+    FeatureSpec("ocf_ni_ratio", "现金流利润比", "经营现金流TTM / 净利润TTM", "质量"),
+    FeatureSpec("ni_growth_q", "单季净利润同比", "(当季 - 去年同季)/|去年同季|", "成长"),
+    FeatureSpec("rev_growth_q", "单季营收同比", "(当季 - 去年同季)/|去年同季|", "成长"),
+    FeatureSpec("leverage", "杠杆率", "总负债 / 总资产", "风险"),
+    FeatureSpec("residual_vol", "残差波动率", "对市场回归后的残差标准差", "风险"),
+)
+
+# 因子面板因子：仅在 factors.duckdb 存在时才有数据，缺失时由 drop_constant 剔除
+FACTOR_WHITELIST = tuple(spec.name for spec in FACTOR_PANEL_SPECS)
+
+STOCK_FEATURES = tuple(spec.name for spec in (*FEATURE_SPECS, *FACTOR_PANEL_SPECS))
 
 # 微观结构特征：只在扩展变体中使用，历史较短、噪声更大
 MICRO_FEATURES = (

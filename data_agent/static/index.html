@@ -4,17 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="QuantGuard 股票数据核对与风险预警">
-  <title>QuantGuard | 股票风险体检</title>
+  <title>QuantGuard | 数据采集与质量审计</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/data.css">
 </head>
-<body>
+<body class="data-page">
   <header class="app-header">
     <a class="brand" href="/" aria-label="QuantGuard 首页">
       <span class="brand-mark">QG</span>
       <span class="brand-copy"><strong>QuantGuard</strong><small>风控研判</small></span>
     </a>
-    <nav aria-label="页面导航" style="display:flex;gap:18px;margin-left:auto;margin-right:22px;font-size:14px;">
-      <a href="/v2.html" style="color:#0b6255;text-decoration:none;font-weight:600;">组合研究 →</a>
+    <nav class="data-nav" aria-label="页面导航">
+      <a href="/" class="is-active" aria-current="page">数据采集</a>
+      <a href="/v2.html">组合研究</a>
     </nav>
     <div class="header-status" aria-label="服务状态">
       <span class="status-item"><i id="agentDot" class="status-dot"></i><span id="agentStatus">检测 DeepSeek</span></span>
@@ -23,16 +25,21 @@
   </header>
 
   <main class="workspace">
-    <section class="pool-section" aria-labelledby="poolTitle">
-      <div class="intake-heading">
+    <section class="pool-section data-overview" aria-labelledby="poolTitle">
+      <div class="intake-heading data-intro">
         <div>
-          <span class="eyebrow">RESEARCH DATASET · 研究数据池</span>
-          <h1 id="poolTitle">量化研究数据台</h1>
+          <span class="eyebrow">DATA ACQUISITION & QUALITY AUDIT</span>
+          <h1 id="poolTitle">数据采集与质量审计</h1>
+          <p class="data-intro-note">从公开市场抓取行情，保留不可变快照，再进入覆盖检查、因子构建与 AI 风险研判。</p>
         </div>
-        <p class="pool-note">公开行情 → 原始快照 → 指标计算 → 风险研判</p>
+        <div class="data-snapshot-badge" aria-live="polite">
+          <span>当前研究快照</span>
+          <strong id="dataSnapshotHeadline">读取中</strong>
+          <small id="dataSnapshotMeta">等待研究数据</small>
+        </div>
       </div>
 
-      <form id="dataPoolForm" class="pool-form">
+      <form id="dataPoolForm" class="pool-form data-form">
         <label class="window-field" for="universeSize">
           <span>股票数量</span>
           <select id="universeSize">
@@ -58,17 +65,27 @@
           <span>指定代码（可选）</span>
           <input id="poolSymbols" type="text" autocomplete="off" placeholder="留空则按成交额抓取股票池">
         </label>
-        <button class="primary-button" id="collectButton" type="submit">采集数据池</button>
+        <button class="primary-button data-primary-action" id="collectButton" type="submit">开始采集数据池</button>
       </form>
-
-      <div class="metric-grid pool-stats" aria-label="数据池摘要">
-        <div><span>股票数量</span><strong id="poolSymbolsCount">—</strong></div>
-        <div><span>证券-日行数</span><strong id="poolRowsCount">—</strong></div>
-        <div><span>日期范围</span><strong id="poolDateRange">—</strong></div>
-        <div><span>采集失败</span><strong id="poolFailures">—</strong></div>
+      <div class="data-overview-head">
+        <div>
+          <span class="data-kicker">DATASET OVERVIEW</span>
+          <h2>数据池概览</h2>
+        </div>
+        <div class="data-overview-badges">
+          <span id="dataQualityState" class="data-status-badge">质量检查中</span>
+          <span class="data-status-badge is-neutral">真实数据</span>
+        </div>
       </div>
 
-      <div class="pool-meta">
+      <div class="metric-grid pool-stats data-kpi-grid" aria-label="数据池摘要">
+        <div class="data-kpi"><span>股票数量</span><strong id="poolSymbolsCount">—</strong><small>当前快照股票池</small></div>
+        <div class="data-kpi"><span>证券-日行数</span><strong id="poolRowsCount">—</strong><small>日线面板总记录</small></div>
+        <div class="data-kpi data-kpi-wide"><span>日期范围</span><strong id="poolDateRange">—</strong><small>抓取时点前复权口径</small></div>
+        <div class="data-kpi"><span>采集失败</span><strong id="poolFailures">—</strong><small>逐证券请求结果</small></div>
+      </div>
+
+      <div class="pool-meta data-panel data-snapshot-panel">
         <label class="history-picker" for="datasetSelect">
           <span>历史快照</span>
           <select id="datasetSelect" aria-label="选择数据快照"></select>
@@ -79,14 +96,14 @@
         <div id="datasetLinks" class="download-links"></div>
       </div>
 
-      <div class="coverage-panel" aria-labelledby="coverageTitle">
-        <header class="coverage-head">
+      <div class="coverage-panel data-panel" aria-labelledby="coverageTitle">
+        <header class="coverage-head data-panel-head">
           <div>
-            <span class="eyebrow">COVERAGE AUDIT · 样本覆盖</span>
+            <span class="eyebrow">COVERAGE AUDIT</span>
             <h2 id="coverageTitle">历史覆盖与数据边界</h2>
           </div>
           <div class="coverage-actions">
-            <span id="coverageState" class="quiet-badge">读取中</span>
+            <span id="coverageState" class="data-status-badge">读取中</span>
             <button id="buildExportsButton" class="secondary-button" type="button" hidden>生成研究导出</button>
           </div>
         </header>
@@ -98,11 +115,23 @@
         </div>
         <div class="coverage-grid">
           <div class="coverage-block">
-            <h3>股票历史长度分布</h3>
+            <div class="data-chart-head">
+              <div>
+                <h3>股票历史长度分布</h3>
+                <p>观察短历史样本对滚动训练的影响</p>
+              </div>
+              <span>股票数</span>
+            </div>
             <div id="coverageBuckets" class="coverage-buckets"></div>
           </div>
           <div class="coverage-block">
-            <h3>年度面板覆盖</h3>
+            <div class="data-chart-head">
+              <div>
+                <h3>年度面板覆盖</h3>
+                <p>按年度比较交易日与证券-日记录</p>
+              </div>
+              <span>行数</span>
+            </div>
             <div id="coverageYears" class="coverage-years"></div>
           </div>
         </div>
@@ -110,15 +139,86 @@
         <div id="coverageLinks" class="download-links"></div>
       </div>
 
-      <div class="factor-panel" aria-labelledby="factorTitle">
-        <header class="factor-head">
+      <div id="analyticsPanel" class="analytics-panel data-panel" aria-labelledby="analyticsTitle">
+        <header class="data-panel-head analytics-head">
           <div>
-            <span class="eyebrow">MULTI-FACTOR RESEARCH · 因子数据标准</span>
+            <span class="eyebrow">DATA SLICE ANALYTICS</span>
+            <h2 id="analyticsTitle">数据切片与基础分析</h2>
+            <p>从真实因子面板截取交易区间，观察市场广度、截面分布、行业结构与因子相关性。</p>
+          </div>
+          <div class="analytics-actions">
+            <span id="analyticsState" class="data-status-badge">读取中</span>
+            <div class="analytics-range" role="group" aria-label="数据切片长度">
+              <button type="button" data-analytics-days="60">60 日</button>
+              <button type="button" data-analytics-days="120" class="is-active">120 日</button>
+              <button type="button" data-analytics-days="250">250 日</button>
+            </div>
+          </div>
+        </header>
+
+        <div class="analytics-metrics">
+          <div><span>切片交易日</span><strong id="analyticsSessions">—</strong><small id="analyticsRangeText">等待数据</small></div>
+          <div><span>股票-日记录</span><strong id="analyticsSymbolDays">—</strong><small>所选区间内有效截面</small></div>
+          <div><span>平均截面股票</span><strong id="analyticsAvgSymbols">—</strong><small>逐交易日不含缺失行</small></div>
+          <div><span>最新截面上涨占比</span><strong id="analyticsUpShare">—</strong><small>20 日动量大于零的股票</small></div>
+        </div>
+
+        <section class="analytics-chart analytics-timeline" aria-labelledby="analyticsTimelineTitle">
+          <div class="data-chart-head">
+            <div>
+              <h3 id="analyticsTimelineTitle">市场动量的时间切片</h3>
+              <p>每个点是一日全市场横截面 20 日平均动量，零线区分强势与弱势区间</p>
+            </div>
+            <span id="analyticsTimelineMeta">等待数据</span>
+          </div>
+          <div id="analyticsTimelineChart" class="analytics-svg-wrap"></div>
+        </section>
+
+        <div class="analytics-chart-split">
+          <section class="analytics-chart" aria-labelledby="analyticsDistributionTitle">
+            <div class="data-chart-head">
+              <div>
+                <h3 id="analyticsDistributionTitle">最新截面分布</h3>
+                <p>首尾 1% 缩尾后分箱，尾部观测仍计入首尾箱</p>
+              </div>
+              <span id="analyticsDistributionMeta">最近交易日</span>
+            </div>
+            <div id="analyticsDistributions" class="analytics-distributions"></div>
+          </section>
+
+          <section class="analytics-chart" aria-labelledby="analyticsIndustryTitle">
+            <div class="data-chart-head">
+              <div>
+                <h3 id="analyticsIndustryTitle">行业截面结构</h3>
+                <p>按最新交易日股票数排序，颜色表示行业中位 20 日动量</p>
+              </div>
+              <span>前 8 行业</span>
+            </div>
+            <div id="analyticsIndustries" class="analytics-industries"></div>
+          </section>
+        </div>
+
+        <section class="analytics-chart analytics-correlation" aria-labelledby="analyticsCorrelationTitle">
+          <div class="data-chart-head">
+            <div>
+              <h3 id="analyticsCorrelationTitle">因子相关性矩阵</h3>
+              <p>最新截面 Pearson 相关，正值偏青、负值偏琥珀；深色表示强相关</p>
+            </div>
+            <span>最少 30 个有效样本</span>
+          </div>
+          <div id="analyticsCorrelation" class="analytics-correlation-wrap"></div>
+        </section>
+      </div>
+
+      <div class="factor-panel data-panel" aria-labelledby="factorTitle">
+        <header class="factor-head data-panel-head">
+          <div>
+            <span class="eyebrow">MULTI-FACTOR RESEARCH</span>
             <h2 id="factorTitle">24 因子研究面板</h2>
             <p>公告日对齐、前复权量价、历史股本与已实施分红均可追溯到原始快照。</p>
           </div>
           <div class="factor-actions">
-            <span id="factorState" class="quiet-badge">读取中</span>
+            <span id="factorState" class="data-status-badge">读取中</span>
             <button id="buildFactorButton" class="secondary-button" type="button" hidden>构建因子面板</button>
           </div>
         </header>
@@ -137,6 +237,16 @@
           <li><span>04</span><strong>因子计算</strong><small>TTM / 同比 / 滚动风险</small></li>
           <li><span>05</span><strong>研究交付</strong><small>Parquet / DuckDB / 字典</small></li>
         </ol>
+        <div class="factor-group-panel">
+          <div class="data-chart-head">
+            <div>
+              <h3>因子组覆盖</h3>
+              <p>按五大因子族汇总字段可用率</p>
+            </div>
+            <span id="factorGroupMeta">等待数据</span>
+          </div>
+          <div id="factorGroupChart" class="factor-group-chart"></div>
+        </div>
 
         <div class="factor-workbench">
           <section class="factor-catalog" aria-labelledby="factorCatalogTitle">
@@ -179,16 +289,16 @@
       </div>
     </section>
 
-    <section class="intake" aria-labelledby="pageTitle">
-      <div class="intake-heading">
+    <section class="intake data-panel data-ai-panel" aria-labelledby="pageTitle">
+      <div class="intake-heading data-panel-head data-ai-head">
         <div>
-          <span class="eyebrow">STOCK RESEARCH REPORT</span>
-          <h2 id="pageTitle">股票风险体检</h2>
+          <span class="eyebrow">STOCK RESEARCH & NEWS ALERT</span>
+          <h2 id="pageTitle">AI 股票风险研判</h2>
         </div>
-        <p class="pool-note">最多 8 只股票，逐只重采、核价、检索资讯并调用 DeepSeek</p>
+        <p class="pool-note">逐只重采行情、双源核价、检索资讯，并由规则引擎与 DeepSeek 共同生成研究简报。最多 8 只。</p>
       </div>
 
-      <form id="analysisForm" class="analysis-form">
+      <form id="analysisForm" class="analysis-form data-analysis-form">
         <label class="symbol-field" for="symbolInput">
           <span>股票代码</span>
           <input id="symbolInput" type="text" inputmode="numeric" autocomplete="off" value="600519,300750,601318" placeholder="600519, 300750">
@@ -201,7 +311,7 @@
             <option value="250">250 个交易日</option>
           </select>
         </label>
-        <button class="primary-button" id="analyzeButton" type="submit">生成研究报告</button>
+        <button class="primary-button data-primary-action" id="analyzeButton" type="submit">生成研究报告</button>
       </form>
     </section>
 
@@ -220,11 +330,11 @@
       <div id="traceList" class="trace-list" aria-live="polite"></div>
     </section>
 
-    <section id="emptyState" class="empty-state">
-      <span class="empty-index">01</span>
+    <section id="emptyState" class="empty-state data-empty-state">
+      <span class="empty-index">AI</span>
       <div>
-        <h2>等待一次研究报告</h2>
-        <p>当前没有正在查看的研判结果。</p>
+        <h2>从真实行情生成首份研究报告</h2>
+        <p>输入股票代码后，系统会重新采集、交叉核价并生成可追溯的风险证据链。</p>
       </div>
     </section>
 
@@ -311,17 +421,6 @@
           </div>
         </header>
         <div id="detailContent" class="detail-content"></div>
-      </section>
-
-      <section class="design-section" aria-labelledby="designTitle">
-        <header class="section-head">
-          <div>
-            <span class="eyebrow">RESEARCH DESIGN</span>
-            <h2 id="designTitle">后续建模与组合风控</h2>
-          </div>
-          <span class="quiet-badge">交接给建模同学</span>
-        </header>
-        <dl id="researchDesign" class="design-grid"></dl>
       </section>
 
       <section class="audit-footer" aria-label="研判记录">

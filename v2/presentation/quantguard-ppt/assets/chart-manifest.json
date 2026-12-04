@@ -1,0 +1,112 @@
+{
+  "generated_at": "2026-12-04T12:19:50.539Z",
+  "snapshot": "RAW-20261110-225213-E359DC",
+  "canvas": {
+    "width": 1600,
+    "height": 900
+  },
+  "slides": [
+    {
+      "slide": 3,
+      "chart": "00_workflow.svg",
+      "use": "整页流程图",
+      "note": "数据采集到网页交付"
+    },
+    {
+      "slide": 4,
+      "chart": "01_data_slice.svg",
+      "use": "整页表格",
+      "note": "原始 CSV 表头和前 10 行"
+    },
+    {
+      "slide": 5,
+      "chart": "02_data_coverage.svg",
+      "use": "整页可视化",
+      "note": "年度数据量与因子就绪率"
+    },
+    {
+      "slide": 6,
+      "chart": "04_ai_report.svg",
+      "use": "整页可视化",
+      "note": "真实报告节选和情绪分布"
+    },
+    {
+      "slide": 8,
+      "chart": "05_label_protocol.svg",
+      "use": "整页示意图",
+      "note": "标签、embargo 和防泄漏纪律"
+    },
+    {
+      "slide": 9,
+      "chart": "06_history_windows.svg",
+      "use": "整页可视化",
+      "note": "长历史窗口与两套快照区分"
+    },
+    {
+      "slide": 10,
+      "chart": "03_factor_map.svg",
+      "use": "整页可视化",
+      "note": "26 个特征分组与覆盖"
+    },
+    {
+      "slide": 11,
+      "chart": "07_variable_selection.svg",
+      "use": "整页流程图",
+      "note": "数据挖掘与机器学习课程方法对应"
+    },
+    {
+      "slide": 12,
+      "chart": "08_model_formula.svg",
+      "use": "整页公式图",
+      "note": "LightGBM 分位数与最终得分"
+    },
+    {
+      "slide": 13,
+      "chart": "09_validation.svg",
+      "use": "整页验证图",
+      "note": "IC、walk-forward 与校准"
+    },
+    {
+      "slide": 14,
+      "chart": "09b_portfolio_choice.svg",
+      "use": "整页对比图",
+      "note": "CVaR 与排序逆波动的夏普区间"
+    },
+    {
+      "slide": 15,
+      "chart": "10_risk_ladder.svg",
+      "use": "整页风险收益图",
+      "note": "四档风险档位"
+    },
+    {
+      "slide": 16,
+      "chart": "11_equity_curve.svg",
+      "use": "整页回测图",
+      "note": "净值、回撤与逐年收益"
+    },
+    {
+      "slide": 17,
+      "chart": "12_cost_tradeoff.svg",
+      "use": "整页成本图",
+      "note": "采集、训练、API 与交易成本"
+    },
+    {
+      "slide": "A1",
+      "chart": "12b_cost_sensitivity.svg",
+      "use": "附录整页图",
+      "note": "六组成本假设与资金规模回测"
+    },
+    {
+      "slide": 18,
+      "chart": "13_stress_test.svg",
+      "use": "整页压力测试图",
+      "note": "10 年弱化配置"
+    },
+    {
+      "slide": 19,
+      "chart": "14_repo_map.svg",
+      "use": "整页工程页",
+      "note": "仓库、验收和提问"
+    }
+  ]
+}

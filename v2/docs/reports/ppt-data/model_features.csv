@@ -1,0 +1,27 @@
+﻿group,feature,label_cn,coverage,non_null_rows,denominator_rows,source
+量价与流动性,momentum_20,20日动量,0.9781303569175386,2806211,2868954,price panel
+量价与流动性,momentum_60,60日动量,0.9368048424617473,2687650,2868954,price panel
+量价与流动性,volatility_20,20日波动,0.9901308978812488,2840640,2868954,price panel
+量价与流动性,volatility_60,60日波动,0.9699040137973631,2782610,2868954,price panel
+量价与流动性,max_drawdown_60,60日最大回撤,0.9698496385790779,2782454,2868954,price panel
+量价与流动性,amount_ratio_5_20,成交额短长比,0.9907349507869418,2842373,2868954,price panel
+量价与流动性,amihud_20,Amihud非流动性,0.9901308978812488,2840640,2868954,price panel
+量价与流动性,gap_open_5,5日平均跳空,0.9968068501621148,2859793,2868954,price panel
+量价与流动性,industry_relative_momentum_20,行业相对动量,0.9781303569175386,2806211,2868954,price panel
+量价与流动性,residual_vol_20,20日残差波动,0.9901308978812488,2840640,2868954,price panel
+价值,ep_ttm,盈利收益率,0.9993596969487835,2867117,2868954,factor panel
+价值,bp_ttm,账面市值比,0.999668171744824,2868002,2868954,factor panel
+价值,sp_ttm,营收市值比,0.9989836016889779,2866038,2868954,factor panel
+价值,cfp_ttm,现金流市值比,0.9992139992485066,2866699,2868954,factor panel
+价值,div_yield,股息率,0.9999065861634588,2868686,2868954,factor panel
+质量,roe_ttm,净资产收益率,0.9854117563404642,2827101,2868954,factor panel
+质量,roa_ttm,总资产收益率,0.986759285788479,2830967,2868954,factor panel
+质量,gross_margin,毛利率,0.9679803161709808,2777091,2868954,factor panel
+质量,net_margin,净利率,0.9992669802304255,2866851,2868954,factor panel
+质量,ocf_ni_ratio,现金流利润比,0.9995060917672434,2867537,2868954,factor panel
+成长,ni_growth_q,单季净利润同比,0.9996392413402236,2867919,2868954,factor panel
+成长,rev_growth_q,单季营收同比,0.9992537349849457,2866813,2868954,factor panel
+风险中性,leverage,杠杆率,0.9999602642635609,2868840,2868954,factor panel
+风险中性,residual_vol,原残差波动率,0.979218906960516,2809334,2868954,factor panel
+AI 情绪,llm_positive,AI积极指示,0,0,2868954,sentiment records
+AI 情绪,llm_negative,AI消极指示,0.0005367810010198839,1540,2868954,sentiment records

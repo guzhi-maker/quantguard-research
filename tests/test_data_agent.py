@@ -454,6 +454,12 @@ def test_collector_server_api_and_static_page(tmp_path):
             factors = json.loads(response.read().decode("utf-8"))
         assert factors == {"available": False, "raw_run_id": run_id}
 
+        with urlopen(
+            f"{base}/api/runs/{run_id}/analytics?days=60", timeout=5
+        ) as response:
+            analytics = json.loads(response.read().decode("utf-8"))
+        assert analytics == {"available": False, "raw_run_id": run_id}
+
         export_request = Request(
             f"{base}/api/runs/{run_id}/exports",
             data=b"{}",
@@ -474,10 +480,11 @@ def test_collector_server_api_and_static_page(tmp_path):
 
         with urlopen(f"{base}/", timeout=5) as response:
             html = response.read().decode("utf-8")
-        assert "股票风险体检" in html
+        assert "数据采集与质量审计" in html
         assert 'id="analysisForm"' in html
         assert "/app.js" in html
-        assert "研究数据池" in html
+        assert "数据池概览" in html
+        assert "/data.css" in html
         assert 'id="dataPoolForm"' in html
         assert 'id="reportTitle"' in html
         assert 'id="researchChain"' in html
@@ -490,6 +497,13 @@ def test_collector_server_api_and_static_page(tmp_path):
         assert 'id="factorDictionary"' in html
         assert 'id="factorSnapshot"' in html
         assert 'id="buildFactorButton"' in html
+        assert 'id="analyticsPanel"' in html
+        assert 'id="analyticsTimelineChart"' in html
+        assert 'data-analytics-days="250"' in html
+        assert "交接给建模同学" not in html
+        assert html.index('id="analyticsPanel"') < html.index(
+            'class="factor-panel data-panel"'
+        )
     finally:
         server.shutdown()
         server.server_close()

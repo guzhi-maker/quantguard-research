@@ -1,7 +1,7 @@
 # v2 交付说明（验收用）
 
 本目录是这一轮全部工作的归档：**除原始数据采集部分外，所有新增内容都在这里**。
-采集器、落盘、manifest、旧网页工作台均未改动；本目录只读 `data/raw/` 下的快照。
+采集器、落盘和 manifest 逻辑未改动；研究流水线读取 `data/raw/` 快照，并读取 `data/derived/` 下已构建的财务因子和 AI 情绪记录。
 
 ---
 
@@ -12,11 +12,12 @@ v2/
 ├── cli.py                     # 命令行入口（run / backtest / experiment / grid / ladder）
 ├── conftest.py                # pytest 路径引导
 ├── research/                  # 建模与分析代码（14 个模块）
-├── tests/test_research_v2.py  # 27 项验收测试
+├── tests/                     # 45 项验收测试（研究、API、AI 情绪、执行约束）
 ├── docs/
 │   ├── usage.md               # 使用说明（简明版）
 │   ├── walkthrough.md         # 完整示范（1000 日快照，旧版）
 │   ├── walkthrough-v2.md      # 完整示范（2500 日 + 真实行业，当前版）
+│   ├── final-model-validation.md # 当前快照的模型、情绪特征与样本外回测
 │   ├── summary.md             # 模型与分析总结
 │   ├── model-report.md        # 模型构建思路报告（含消融对照）
 │   └── workflow.md            # 设计与迭代记录（含验收口径）
@@ -30,29 +31,51 @@ v2/
 在仓库根目录执行：
 
 ```powershell
-# 1) 测试：34 项，约 2 分钟
+# 1) 测试：约 2 分钟
 python -m pytest v2/tests -q
 
 # 2) 单次研究：空仓，五档阶梯 + 推荐组合
 python v2/cli.py run --risk 5.5 --horizon 2
 
 # 3) 组合层回测：净值为准
-python v2/cli.py backtest --horizon 2 --risks 1,5.5,10 --modes optimize,index
+python v2/cli.py backtest --horizon 2 --risks 5.5,7,8.5,10 --modes rank --seeds 1 --capital 50000 --neutral-style --score-cache reports/v2-final-scores-h2.csv --out reports/v2-final-backtest-lots-50k.json --sentiment-bias 0.015
 ```
+
+### AI 研究报告与情绪特征
+
+`sentiment` 命令对每只股票调用两次 DeepSeek：第一次只根据截至当日的事实材料生成研究报告；
+第二次只把报告分类为 `positive / negative / neutral`，不保存 0-100 连续评分。
+训练时使用两个 0/1 变量 `llm_positive`、`llm_negative`，中性时两者均为 0；
+最终排序再叠加三分类偏置：积极 `+bias`，消极 `-bias`，中性/缺失为 0。
+
+```powershell
+# 历史样本：每月末取成交额最高的 20 只，12 个月，约 480 次 API 调用
+python v2/cli.py sentiment --history --history-months 12 --limit 20 --workers 8
+
+# 5 万本金、固定 8 只、样本外回测（含整手可买性、费用和情绪偏置）
+python v2/cli.py backtest --horizon 2 --risks 5.5 --modes rank --seeds 1 --capital 50000 --neutral-style --score-cache reports/v2-sentiment-scores-h2.csv --out reports/v2-sentiment-rank-50k.json
+```
+
+情绪特征按 `as_of` 严格向后生效，不用今天的新闻回填历史。历史月份缺少可追溯新闻时，
+报告只依据当时可见的行情事实，因此历史情绪覆盖率较低，不能把在线资讯效果直接外推到回测。
 
 第 2 步预期看到（`RAW-20261119-124359-05EA7E` 快照）：
 
-- 期限 3 = 20 日标签，模型 `qg-v2/lightgbm/20d/12f`
-- 校准后覆盖率约 10%（P10/P90 各 10% 左右）
-- Rank IC 约 0.06，独立样本 43
-- 五档 CVaR 单调上升，波动目标 8%/12%/16%/22%/28%
+当前快照 `RAW-20261110-225213-E359DC` 的关键结果：
+
+- 2,983 只股票、1,045 个交易日、2,868,954 行，区间 2022-07-19 至 2026-11-10
+- 期限 2 = 20 日标签，模型 `qg-v2/lightgbm/20d/26f`（24 个多因子 + 两个 AI 情绪 0/1）
+- walk-forward Rank IC 0.0814，非重叠独立 IC 0.0818，有效独立样本 47
+- P10/P90 突破率 13.34% / 14.28%，校准交叉率 0
+- 5 万账户、8 只、整手与最低佣金、46 次月度调仓：风险 5.5 档年化 21.26%，风险 8.5 档年化 43.68%、最大回撤 -29.23%
+- 43.68% 是历史样本外模拟，不是收益承诺；风险、偏差和逐年表现见 [final-model-validation.md](docs/final-model-validation.md)
 
 `--holdings "002242:0.30,601857:0.20"` 可验证诊断与建议；`--report` 可验证 AI 简报
 （无密钥时走模板回退）。
 
 ---
 
-## 三份报告
+## 报告文档
 
 | 文件 | 内容 | 适合 |
 | --- | --- | --- |
@@ -60,6 +83,18 @@ python v2/cli.py backtest --horizon 2 --risks 1,5.5,10 --modes optimize,index
 | [02-构建思路与过程报告](docs/reports/02-construction-process.md) | 数据扩容、特征与模型取舍、消融、负面结果 | 老师、答辩 |
 | [03-PPT 呈现建议](docs/reports/03-ppt-plan.md) | 14 页结构、讲稿节奏、预置问答、视觉建议 | 做课堂展示 |
 | [04-空仓投资者使用报告](docs/reports/04-investor-journey.md) | 以空仓用户视角走完整流程，含 AI 简报与真实感受 | 站在用户侧审视产品 |
+| [05-PPT 最终交接包](docs/reports/05-final-ppt-handoff.md) | 19 页结构、逐页文案、讲稿与图表对应表 | 负责 PPT 的同学 |
+| [06-成本收益评估](docs/reports/06-cost-benefit-evaluation.md) | 实测量化口径、六组敏感性回测与口径边界 | 答辩与追问 |
+
+## 图表重建
+
+PPT 的 17 张图全部由 matplotlib 从 `docs/reports/ppt-data/` 的 CSV 和 `reports/` 的 JSON 生成：
+
+```powershell
+python tools/build_figures.py
+```
+
+脚本会同时检查文字重叠和文字越出画布，当前 17 张图为 0 处版面问题；有错位时以非零退出码结束。不要直接手改 `assets/charts/` 下的 SVG/PNG，改脚本后统一重生成。
 
 ## 网页版（组合研究页）
 
@@ -101,9 +136,11 @@ GET  /api/v2/jobs/<id>     查询状态与结果
 | 新增 | `v2/` 整个目录（代码、测试、三份文档、结果 JSON） |
 | 修改 | 根 `README.md`：增加 v2 入口与目录说明 |
 | 修改 | `requirements.txt`：新增 `lightgbm>=4.0`（可选，缺失时自动退回 sklearn） |
-| 未改动 | `data_agent/`、`webapp/`、`tools/` 其余脚本、`data/`、`tests/` 其余测试、`docs/` 其余文档 |
+| 修改 | `data_agent/server.py`：新增只读的样本外回测摘要接口 |
+| 修改 | `data_agent/static/v2.*`：新增历史回测、AI 双特征与研究结果展示 |
+| 未改动 | `data_agent/` 的采集与落盘逻辑、`webapp/`、`tools/`、`data/`、其余测试与文档 |
 
-没有修改任何采集逻辑；新增代码只读取 `data/raw/<run_id>/` 下的 CSV。
+没有修改任何采集逻辑。研究代码读取 `data/raw/<run_id>/` 快照，以及可选的 `data/derived/<run_id>/` 因子和情绪产物。
 
 ---
 
@@ -124,12 +161,12 @@ JSON 是运行产物，不是代码；删除不影响任何功能。
 
 ## 5. 已知限制（验收时的预期）
 
-- 60 日档只有 15 个独立窗口，结论仍不稳健
-- 5 日档成本高于信号强度，命令会主动给出警告
-- 股票池 300 只、偏成长，基准是等权池，不能外推到全市场
-- 回测未建模盘中成交、涨跌停排队、冲击成本随规模变化
-- 仓库自带 `.venv` 损坏（缺 `pyvenv.cfg`），请用系统 Python
-- 未接入网页；如需接入要改 `data_agent/server.py`（本轮未动）
+- 股票池为当前可见的 2,983 只股票，退市股缺失，存在幸存者偏差
+- 行业映射用当前映射回填历史，早期分类可能有偏差
+- AI 情绪只有 248 条历史记录、71 只股票，积极样本为 0；不能把全部超额归因于 AI
+- 回测已计入整手、最低佣金、印花税和滑点，但未建模涨跌停排队、停牌和盘中冲击成本
+- 43.68% 的强结果高度依赖 2023-2026 历史区间，尤其 2025 年；不能当作未来年化承诺
+- 仓库自带 `.venv` 损坏时请使用可用 Python；当前机器使用 `C:\Users\25187\Desktop\因果低秩适配\venv`
 
 ---
 

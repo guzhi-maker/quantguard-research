@@ -12,6 +12,7 @@ from data_agent.factor_panel import (
     FACTOR_FIELDS,
     _factor_ready,
     _trailing_dividend,
+    factor_analytics_for_api,
     factor_sample,
     factor_summary_for_api,
     prepare_financials,
@@ -201,6 +202,52 @@ def test_factor_summary_and_latest_sample_read_duckdb(tmp_path: Path) -> None:
     assert sample["latest_date"] == "2026-11-10"
     assert sample["rows"][0]["symbol"] == "600519"
     assert sample["rows"][0]["ep_ttm"] == pytest.approx(0.1)
+
+
+def test_factor_analytics_slices_panel_for_charts(tmp_path: Path) -> None:
+    run_id = "RAW-20261113-120000-ABCDEF"
+    root = tmp_path / run_id / "factors"
+    root.mkdir(parents=True)
+    records = []
+    for day in range(4):
+        for index in range(35):
+            base = (index - 17) / 100 + day * 0.01
+            records.append(
+                {
+                    "date": f"2026-11-{day + 7:02d}",
+                    "symbol": f"{600000 + index:06d}",
+                    "name": f"样本{index}",
+                    "industry": "制造业" if index % 2 else "服务业",
+                    "mom_20d": base,
+                    "vol_20d": 0.15 + index / 1000,
+                    "turn_20d": 1.5 + index / 10,
+                    "factor_ready": True,
+                    "ep_ttm": base * 2,
+                    "bp_ttm": base * 3,
+                    "roe_ttm": base * 4,
+                    "ni_growth_q": base * 5,
+                    "ln_cap": 20 + index / 10,
+                    "leverage": 0.3 + index / 100,
+                }
+            )
+    panel = pd.DataFrame(records)
+    connection = duckdb.connect(str(root / "factors.duckdb"))
+    connection.execute("CREATE TABLE factor_panel AS SELECT * FROM panel")
+    connection.close()
+
+    analytics = factor_analytics_for_api(run_id, days=3, derived_dir=tmp_path)
+
+    assert analytics["slice"]["actual_days"] == 3
+    assert analytics["slice"]["start"] == "2026-11-08"
+    assert analytics["slice"]["end"] == "2026-11-10"
+    assert analytics["slice"]["symbol_days"] == 105
+    assert len(analytics["timeline"]) == 3
+    assert all(len(item["bins"]) == 10 for item in analytics["distributions"])
+    assert len(analytics["industries"]) == 2
+    assert len(analytics["correlation"]["fields"]) == 8
+    assert analytics["correlation"]["matrix"][0][0] == pytest.approx(1.0)
+
+
 def test_pagination_stops_after_full_last_page(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
 

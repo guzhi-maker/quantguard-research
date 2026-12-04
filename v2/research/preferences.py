@@ -18,6 +18,22 @@ RISK_MAX = 10.0
 HORIZON_MIN = 1
 HORIZON_MAX = 3
 
+
+def capital_position_limit(capital: float | None) -> int | None:
+    """按账户资金限制可执行的持仓数，避免整手约束下过度分散。"""
+    if capital is None or float(capital) <= 0:
+        return None
+    value = float(capital)
+    if value < 30_000:
+        return 4
+    if value < 50_000:
+        return 5
+    if value < 100_000:
+        return 8
+    if value < 300_000:
+        return 12
+    return None
+
 RISK_TIERS: tuple[dict, ...] = (
     {
         "key": "conservative",
