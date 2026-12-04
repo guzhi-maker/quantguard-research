@@ -6,7 +6,7 @@
   python v2/cli.py ladder --horizon 2
   python v2/cli.py grid --horizons 1,2,3 --risks 1,5.5,10
 
-读取 data/raw 下的原始快照及 data/derived 下的因子/情绪产物，不修改采集数据。
+读取 data/raw 下的原始快照及 data/derived 下的因子/文本研判产物，不修改采集数据。
 """
 
 from __future__ import annotations
@@ -465,7 +465,7 @@ def cmd_sentiment(args: argparse.Namespace) -> int:
                     ),
                 }
             )
-        print(f"准备为 {len(rows)} 只股票生成 AI 报告与情绪判定（快照 {panels.run_id}，{stamp.date()}）")
+        print(f"准备为 {len(rows)} 只股票生成研究简报与文本证据判定（快照 {panels.run_id}，{stamp.date()}）")
         if args.dry_run:
             print("\n=== 样例事实材料 ===\n" + rows[0]["facts"])
             print("\n（dry-run：未调用 API）")
@@ -484,7 +484,7 @@ def cmd_sentiment(args: argparse.Namespace) -> int:
     combined = pd.concat(all_frames, ignore_index=True) if all_frames else pd.DataFrame()
     counts = combined["verdict"].value_counts().to_dict() if not combined.empty else {}
     path = sentiment_mod.sentiment_path(panels.run_id)
-    print(f"情绪判定分布：{counts}")
+    print(f"文本证据判定分布：{counts}")
     print(f"已写入 {path}")
     return 0
 
@@ -539,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--holdings", default=None, help="持仓，形如 600519:0.15,300750:0.10")
     run.add_argument("--capital", type=float, default=1_000_000.0)
     run.add_argument("--seeds", type=int, default=3, choices=[1, 3, 5])
-    run.add_argument("--sentiment-bias", type=float, default=0.015, help="三分类情绪对最终得分的偏置")
+    run.add_argument("--sentiment-bias", type=float, default=0.015, help="文本证据三分类对最终得分的偏置")
     run.add_argument("--report", action="store_true", help="调用 AI 生成简报（未配置密钥时回退模板）")
     run.add_argument("--out", default=None)
 
@@ -580,21 +580,21 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="关闭 100 股整手与最低佣金约束（仅用于连续权重对照）",
     )
-    backtest.add_argument("--sentiment-bias", type=float, default=0.015, help="三分类情绪对最终得分的偏置")
+    backtest.add_argument("--sentiment-bias", type=float, default=0.015, help="文本证据三分类对最终得分的偏置")
     backtest.add_argument("--slippage", type=float, default=None, help="单边滑点比例，留空用默认千分之一")
     backtest.add_argument("--commission", type=float, default=None, help="单边佣金比例，留空用默认万分之二")
     backtest.add_argument("--min-commission", type=float, default=None, help="单笔最低佣金（元），留空用 5")
     backtest.add_argument("--out", default=None)
 
     sub.add_parser("preferences", help="打印偏好参数表")
-    sentiment = sub.add_parser("sentiment", help="两次调用大模型：生成报告 + 二元情绪判定")
+    sentiment = sub.add_parser("sentiment", help="两次调用大模型：生成研究简报 + 文本证据判定")
     sentiment.add_argument("--run-id", default=None)
     sentiment.add_argument("--symbols", default="", help="逗号分隔代码；留空则按成交额取前 N")
     sentiment.add_argument("--from-report", default="", help="从研究 JSON 的推荐组合取标的")
     sentiment.add_argument("--limit", type=int, default=20)
     sentiment.add_argument("--workers", type=int, default=4)
-    sentiment.add_argument("--history", action="store_true", help="为历史月度截面生成可训练情绪记录")
-    sentiment.add_argument("--history-months", type=int, default=12, help="历史情绪覆盖的最近月数")
+    sentiment.add_argument("--history", action="store_true", help="为历史月度截面生成可训练文本研判记录")
+    sentiment.add_argument("--history-months", type=int, default=12, help="历史文本研判覆盖的最近月数")
     sentiment.add_argument("--dry-run", action="store_true", help="只打印事实材料，不调用 API")
 
     args = parser.parse_args(argv)

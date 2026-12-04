@@ -265,7 +265,7 @@ def build_inputs(
     sentiment_pool = [
         name for name in sentiment_mod.SENTIMENT_FEATURES if sentiment_usable
     ]
-    # 情绪是稀疏但明确要求保留的 0/1 特征，不能按覆盖率门槛误删。
+    # 文本研判是稀疏但明确要求保留的 0/1 特征，不能按覆盖率门槛误删。
     combined_pool = list(dict.fromkeys(stock_pool + fund_pool + sentiment_pool))
     if len(stock_pool) < 4:
         raise ValueError("快照历史过短，可用于当前标签期限的特征不足")
@@ -647,7 +647,7 @@ def run_research(
             expected = adjusted.clip(-EXPECTED_CLIP, EXPECTED_CLIP)
 
     # llm_positive 已进入训练特征；这里再按三分类修正最终得分。
-    # 积极 +bias，消极 -bias，中性或缺失 0。
+    # 有利证据 +bias，风险证据 -bias，证据不明确或缺失 0。
     sentiment_latest = sentiment_mod.load_latest(panels.run_id, latest_date)
     sentiment_bias = float(variant.get("sentiment_bias", 0.015))
     sentiment_applied = False
@@ -956,7 +956,7 @@ def run_research(
             (0.0 if sentiment_latest.empty else len(sentiment_latest)) / max(1, len(expected)), 4
         ),
         "rows": sentiment_rows,
-        "note": "积极/消极各为 0/1 示性变量；中性时两列均为 0；历史回测不能倒填",
+        "note": "有利/风险证据各为 0/1 示性变量；证据不明确时两列均为 0；历史回测不能倒填",
     }
     latest_verdicts = (
         sentiment_latest["verdict"].fillna("neutral").astype(str).str.lower()
@@ -971,7 +971,7 @@ def run_research(
             "positive_count": int((latest_verdicts == "positive").sum()),
             "negative_count": int((latest_verdicts == "negative").sum()),
             "neutral_count": int((latest_verdicts == "neutral").sum()),
-            "note": "llm_positive / llm_negative 为两个 0/1 特征；中性时均 0；不保存 LLM 连续评分。",
+            "note": "llm_positive / llm_negative 为两个 0/1 文本证据特征；证据不明确时均 0；不保存 LLM 连续评分或情感标签。",
         }
     )
 

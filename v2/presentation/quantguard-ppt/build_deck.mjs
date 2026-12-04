@@ -1026,11 +1026,11 @@ async function main() {
   {
     const slide = presentation.slides.add();
     addBackground(slide);
-    addTopBand(slide, 6, "05 / AI 研究机器人");
+    addTopBand(slide, 6, "05 / 文本研判与研究报告");
     addTitle(
       slide,
-      "AI 先写研究简报，再只做三分类判断",
-      "报告负责解释证据，分类变量负责进入模型。连续评分不进入训练。",
+      "先写研究简报，再按固定规则判定证据方向",
+      "报告负责解释证据，0/1 指示变量进入模型；连续评分不进入训练。",
     );
     const steps = [
       ["01", "数据包", "行情、财务、新闻与公告"],
@@ -1093,7 +1093,7 @@ async function main() {
     });
     textbox(slide, {
       name: "AI report ticker",
-      text: "301020  密封科技  ·  2026-11-10  ·  中性 0.90",
+      text: "301020  密封科技  ·  2026-11-10  ·  证据不明确 0.90",
       left: 88,
       top: 278,
       width: 600,
@@ -1132,7 +1132,7 @@ async function main() {
       ["60 日最大回撤", "-11.78%", "区间下行"],
       ["20 日均成交额", "0.46 亿元", "流动性"],
       ["换手率", "3.48%", "交易活跃度"],
-      ["三分类", "neutral", "不产生情绪偏置"],
+      ["证据判定", "证据不明确", "不产生文本研判偏置"],
     ];
     const table = slide.tables.add({
       rows: metricRows.length + 1,
@@ -1168,7 +1168,7 @@ async function main() {
     addNotes(slide, [
       "这一页展示真实报告节选，强调 AI 在材料不足时会明确说“不足以判断”。",
       "第一次调用生成报告，第二次调用只输出三分类和置信度，避免连续分数抖动。",
-      "当前正式记录只有 248 条、71 只股票、12 个截面，且积极样本为 0，所以不能把 AI 单独说成主要收益来源。",
+      "当前正式记录只有 248 条、71 只股票、12 个截面，全部报告都标注材料不足，因此有利证据为 0；不能把文本研判单独说成收益来源。",
     ], ["reports/v2-final-run.json", "v2/docs/final-model-validation.md"]);
   }
 
@@ -1509,7 +1509,7 @@ async function main() {
     addTitle(
       slide,
       "26 个特征分成六组，核心因子覆盖保持在高位",
-      "24 个价量与财务因子进入主模型，AI 情绪只占 2 个稀疏示性变量。",
+      "24 个价量与财务因子进入主模型，文本研判只占 2 个稀疏示性变量。",
     );
     const factorTableRows = [
       ["因子组", "数量", "字段"],
@@ -1518,7 +1518,7 @@ async function main() {
       ["成长 Growth", "2", "ni_growth_q, rev_growth_q"],
       ["量价与流动性", "10", "momentum_20/60, volatility_20/60, max_drawdown_60, amount_ratio_5_20, amihud_20, gap_open_5, industry_relative_momentum_20, residual_vol_20"],
       ["风险中性", "2", "leverage, residual_vol"],
-      ["AI 情绪", "2", "llm_positive, llm_negative"],
+      ["文本研判", "2", "llm_positive, llm_negative"],
     ];
     const factorTable = slide.tables.add({
       rows: factorTableRows.length,
@@ -1538,7 +1538,7 @@ async function main() {
     });
     textbox(slide, {
       name: "Factor normalization note",
-      text: "建模前逐截面缩尾、标准化，并对行业与 ln(成交额) 做中性化；AI 两列保持 0/1 原始语义。",
+      text: "建模前逐截面缩尾、标准化，并对行业与 ln(成交额) 做中性化；文本研判两列保持 0/1 原始语义。",
       left: 64,
       top: 538,
       width: 746,
@@ -1581,7 +1581,7 @@ async function main() {
     });
     textbox(slide, {
       name: "AI coverage callout text",
-      text: "AI 情绪最新截面覆盖 71 / 2,983 = 2.38%\n全历史非零情绪单元格约 0.049%",
+      text: "文本研判最新截面覆盖 71 / 2,983 = 2.38%\n全历史非零文本证据单元格约 0.049%",
       left: 862,
       top: 528,
       width: 334,
@@ -1594,7 +1594,7 @@ async function main() {
     addFooter(slide, "来源：factor_coverage.json；reports/v2-final-run.json；factor_coverage.csv", 10);
     addNotes(slide, [
       "因子页先讲语义，再讲覆盖。不要逐个念字段名。",
-      "前 24 个核心因子覆盖大多在 97.9% 到 100%。AI 两列很稀疏，覆盖不足是后面局限页的重要证据。",
+      "前 24 个核心因子覆盖大多在 97.9% 到 100%。文本研判两列很稀疏，覆盖不足是后面局限页的重要证据。",
       "量价与流动性这一组共 10 个字段，避免在表里把中文名逐个展开导致页面拥挤。",
     ], ["data/derived/RAW-20261110-225213-E359DC/factors/factor_coverage.json"]);
   }
@@ -1759,7 +1759,7 @@ async function main() {
       ["26 个特征", "截面标准化与中性化"],
       ["3 个分位点", "P10 / P50 / P90"],
       ["3 折滚动", "walk-forward 训练"],
-      ["最终得分", "收缩、中性化、情绪偏置"],
+      ["最终得分", "收缩、中性化、文本研判偏置"],
     ];
     modelSteps.forEach(([title, detail], index) => {
       const x = 64 + index * 286;
@@ -1871,7 +1871,7 @@ async function main() {
     });
     textbox(slide, {
       name: "Final score note",
-      text: "μ 为当日截面均值；积极与消极只加对称偏置，中性或缺失为 0。元模型当前关闭。",
+      text: "μ 为当日截面均值；有利与风险证据只加对称偏置，证据不明确或缺失为 0。元模型当前关闭。",
       left: 504,
       top: 510,
       width: 668,
@@ -2103,7 +2103,7 @@ async function main() {
     });
     addPanelHeading(slide, "最终组合规则", 708, 184, 508);
     const portfolioSteps = [
-      ["01", "读入分数", "P50 收缩、风格中性化、情绪偏置"],
+      ["01", "读入分数", "P50 收缩、风格中性化、文本研判偏置"],
       ["02", "排序选股", "按目标持仓数截取，带换手缓冲"],
       ["03", "逆波动加权", "同组内波动越低，权重越高"],
       ["04", "风险预算", "波动目标、单票与行业上限、CVaR 约束"],
@@ -2346,33 +2346,33 @@ async function main() {
   {
     const slide = presentation.slides.add();
     addBackground(slide);
-    addTopBand(slide, 17, "15 / 成本与收益");
+    addTopBand(slide, 17, "15 / 产品经济性");
     addTitle(
       slide,
-      "直接成本以交易换手为主，API 不是瓶颈",
-      "采集实测 22 分 19 秒；完整训练 23.1 分钟；248 份 AI 报告约 1.24 元；收益为历史样本外模拟。",
+      "单户产品经济性：规模不单调，按闸门放量",
+      "15% 成本覆盖与 35% 最大回撤为内部上线门槛；收益均为历史样本外模拟。",
     );
     const costBlocks = [
       {
-        number: "22m 19s",
-        label: "全量快照采集",
-        detail: "2,983 只股票的历史行情与财务数据；采集器支持失败重跑。",
+        number: "5 万",
+        label: "最匹配的小资金试点",
+        detail: "成本覆盖 7.39%，历史最大回撤 29.23%，建议先跑 6 个月。",
         color: C.teal,
         width: 280,
       },
       {
-        number: "23.1m",
-        label: "模型完整运行",
-        detail: "本机单次实测 1,387.7 秒；三折 walk-forward。",
-        color: C.blue,
+        number: "1–3 万",
+        label: "只做纸面验证",
+        detail: "成本覆盖 21.2%–23.6%；3 万档历史回撤 40.61%。",
+        color: C.gold,
         width: 330,
       },
       {
-        number: "¥1.24",
-        label: "248 份 AI 报告",
-        detail: "按 API 返回的真实 token 用量折算峰值价，单份约 0.005 元。",
-        color: C.gold,
-        width: 310,
+        number: "10–100 万",
+        label: "逐级验证，不自动放量",
+        detail: "成本覆盖约 10.5%–12.1%，容量与冲击成本仍未实测。",
+        color: C.blue,
+        width: 340,
       },
     ];
     let x = 64;
@@ -2421,12 +2421,14 @@ async function main() {
       });
       x += item.width + 24;
     });
-    addPanelHeading(slide, "放进 5 万账户里看", 64, 410, 560);
+    addPanelHeading(slide, "六档资金规模如何决策", 64, 410, 560);
     const costTableRows = [
-      ["单份报告 API", "0.005 元", "0.00001%"],
-      ["每月 8 份报告", "0.04 元 / 月", "0.00008%"],
-      ["全年 96 份", "0.48 元 / 年", "0.00096%"],
-      ["交易成本（3.78 年）", "4,358.72 元", "8.72%"],
+      ["1 万", "21.22%", "P0 纸面"],
+      ["3 万", "23.63% · 回撤 40.6%", "P0 纸面"],
+      ["5 万", "7.39% · 回撤 29.2%", "P1 试点"],
+      ["10 万", "11.54% · 回撤 34.2%", "P2 扩仓验证"],
+      ["30 万", "10.49% · 回撤 30.6%", "P2 扩仓验证"],
+      ["100 万", "12.05% · 回撤 33.0%", "P3 容量测试"],
     ];
     const costTable = slide.tables.add({
       rows: costTableRows.length + 1,
@@ -2434,14 +2436,14 @@ async function main() {
       left: 64,
       top: 450,
       width: 560,
-      height: 164,
-      columnWidths: [220, 180, 160],
-      values: [["项目", "预算", "占 5 万本金"], ...costTableRows],
+      height: 226,
+      columnWidths: [110, 270, 180],
+      values: [["资金", "成本覆盖 / 回撤", "产品动作"], ...costTableRows],
     });
     styleTable(costTable, {
       fontSize: "10pt",
       headerSize: "9.5pt",
-      rowHeights: [32, 32, 32, 32, 32],
+      rowHeights: [30, 28, 28, 28, 28, 28, 28],
       aligns: ["left", "right", "right"],
     });
     rect(slide, {
@@ -2466,7 +2468,7 @@ async function main() {
     });
     textbox(slide, {
       name: "Cost conclusion text",
-      text: "交易成本 4,358.72 元，占全部直接成本的 99.97%；API 只占 0.03%。\n\n扣成本后净利润 / 总成本 = 33.58 倍；剥离等权基准后的增量口径仍有 25.75 倍。",
+      text: "成本覆盖与回撤必须同时过关，才进入下一阶段。\n\n5 万是当前最匹配的试点；10–30 万做规模验证；100 万先做容量测试。资金越大，不保证收益越高。",
       left: 696,
       top: 480,
       width: 486,
@@ -2475,11 +2477,11 @@ async function main() {
       color: C.ink2,
       lineSpacing: 1.4,
     });
-    addFooter(slide, "来源：reports/cost-benefit.json；交易费由回测费用率逐期回推", 17);
+    addFooter(slide, "来源：reports/cost-benefit.json · product_planning；历史样本外模拟", 17);
     addNotes(slide, [
-      "这一页回应课程里的成本收益 trade-off，数字全部来自实测记录。",
-      "API 只占总成本 0.03%，优化 API 价格没有意义；交易成本占 99.97%，降低换手才是重点。",
-      "API 费用是 token 实测外推，交易费是回测费用模型回推，两者都不是真实券商账单，汇报时要说明这一点。",
+      "这一页按产品落地来讲：先看单账户能否覆盖成本，再看回撤是否可承受，最后决定停在哪一阶段。",
+      "1–3 万未过 15% 成本线，且 3 万回撤 40.6%，只做纸面；5 万成本 7.39%、回撤 29.2%，进入 6 个月试点。",
+      "10–30 万可做规模验证，100 万必须先过容量测试；15% 与 35% 是内部治理门槛，不是收益保证。",
     ], ["reports/cost-benefit.json", "v2/docs/reports/06-cost-benefit-evaluation.md"]);
   }
 
@@ -2496,7 +2498,7 @@ async function main() {
     const limitations = [
       ["幸存者偏差", "股票池取自抓取时点的存活股票，退市股缺失，绝对收益偏乐观。"],
       ["行业映射", "使用当前行业分类回填历史，早期分类可能有轻微前视偏差。"],
-      ["AI 情绪", "最新截面覆盖 2.38%，历史积极样本为 0，不能把 AI 当成独立收益来源。"],
+      ["文本研判", "最新截面覆盖 2.38%，历史报告全部标注材料不足，有利证据为 0，不能当成独立收益来源。"],
       ["执行模型", "未完整模拟涨跌停排队、停牌、盘中冲击和大资金容量，滑点为估算。"],
       ["长区间压力", "10 年弱化配置下排序组合年化 9.5% / 19.1%，等权基准 28.1%，不能宣称稳定 Alpha。"],
     ];

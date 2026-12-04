@@ -13,15 +13,16 @@
 
 ## 成本与敏感性
 
-- `cost-benefit.json`：采集、训练、API 与交易成本的汇总。
+- `cost-benefit.json`：采集、训练、API、交易成本以及六档单账户产品经济性。
 - `cost-sensitivity.json`：六组成本假设敏感性结果。
 - `cost-sens-*.json`：各敏感性场景的完整回测明细。
+- `cost-plan-cap*.json`：1 万、3 万、10 万、30 万资金规模情景回测。
 - `cost-probe*.json`：API token 实测与外推记录。
 
 ## 其他记录
 
 - `v2-final-backtest-*.json`、`v2-rank-*.json`、`v2-local-*.json` 保留为迭代对照。
-- `v2-sentiment-*.json` 保存 AI 情绪特征接入前后的对照结果。
+- `v2-sentiment-*.json` 保存文本研判特征接入前后的对照结果。
 - 日志、`reports/output/` 和早期重复分数缓存不进入仓库。
 
 正式口径与复现命令见 `v2/docs/final-model-validation.md`、

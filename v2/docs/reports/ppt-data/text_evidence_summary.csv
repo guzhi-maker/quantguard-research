@@ -1,0 +1,11 @@
+﻿metric,value,note
+report_records,248,2025-12-31 至 2026-11-10
+covered_symbols,71,全历史股票数
+cross_sections,12,历史截面数
+favorable_records,0,全历史有利证据占多数
+risk_records,72,全历史风险证据占多数
+unclear_records,176,全历史证据不明确数
+material_insufficient_records,248,报告正文明确写有材料不足
+latest_coverage,0.0238,"71 / 2,983"
+historic_nonzero_coverage,0.00049,"约 1,540 / 311 万"
+bias_bp,150,有利 +1.5%，风险 -1.5%，证据不明确 0

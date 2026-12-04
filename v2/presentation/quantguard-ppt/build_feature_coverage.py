@@ -82,8 +82,8 @@ LABELS = {
     "rev_growth_q": "单季营收同比",
     "leverage": "杠杆率",
     "residual_vol": "原残差波动率",
-    "llm_positive": "AI积极指示",
-    "llm_negative": "AI消极指示",
+    "llm_positive": "文本有利证据",
+    "llm_negative": "文本风险证据",
 }
 
 
@@ -170,24 +170,24 @@ def coverage_rows() -> list[dict]:
     # Semantic coverage, not non-null fill rate: missing reports are encoded as 0/0.
     rows.append(
         {
-            "group": "AI 情绪",
+            "group": "文本研判",
             "feature": "llm_positive",
             "label_cn": LABELS["llm_positive"],
             "coverage": 0.0,
             "non_null_rows": 0,
             "denominator_rows": total_rows,
-            "source": "sentiment records",
+            "source": "text evidence records",
         }
     )
     rows.append(
         {
-            "group": "AI 情绪",
+            "group": "文本研判",
             "feature": "llm_negative",
             "label_cn": LABELS["llm_negative"],
             "coverage": 1540 / total_rows,
             "non_null_rows": 1540,
             "denominator_rows": total_rows,
-            "source": "sentiment records",
+            "source": "text evidence records",
         }
     )
     return rows

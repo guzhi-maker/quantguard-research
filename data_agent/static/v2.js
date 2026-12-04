@@ -308,9 +308,9 @@
   }
 
   function sentimentLabel(verdict) {
-    if (verdict === "positive") return "积极";
-    if (verdict === "negative") return "消极";
-    return "中性";
+    if (verdict === "positive") return "有利证据占优";
+    if (verdict === "negative") return "风险证据占优";
+    return "证据不明确";
   }
 
   function renderSelected(payload) {
@@ -350,7 +350,7 @@
       })
       .join("");
     $("#v2Selected").innerHTML =
-      "<thead><tr><th>#</th><th>代码</th><th>名称</th><th>行业</th><th>建议权重</th><th>可执行权重</th><th>手数</th><th>金额</th><th>费用</th><th>AI 指示</th></tr></thead><tbody>" +
+      "<thead><tr><th>#</th><th>代码</th><th>名称</th><th>行业</th><th>建议权重</th><th>可执行权重</th><th>手数</th><th>金额</th><th>费用</th><th>文本研判</th></tr></thead><tbody>" +
       body +
       "</tbody>";
 
@@ -495,21 +495,20 @@
     const history = sentiment.history || {};
     const records = history.records || sentiment.records || 0;
     $("#v2SentimentMeta").textContent = records
-      ? "首次调用生成研究报告，第二次仅输出积极/消极/中性；模型特征为 " +
+      ? "首次调用生成研究报告，第二次按固定证据规则判定；模型特征为 " +
         ((sentiment.training_features || []).join(" / ") || "llm_positive / llm_negative") +
-        "，最终偏置 " + (sentiment.bias_bp || 0) +
-        " bp。" + (sentiment.bias_rule || "")
-      : "当前快照还没有 AI 情绪记录。先运行 sentiment 命令生成报告和分类。";
+        "，最终偏置 " + (sentiment.bias_bp || 0) + " bp。有利证据加分，风险证据减分，证据不明确不加分。"
+      : "当前快照还没有文本研判记录。先运行研判命令生成报告和证据分类。";
     $("#v2SentimentSummary").innerHTML = [
-      card("情绪记录", fmtInt(records), (history.symbols || 0) + " 只 · " + (history.dates || 0) + " 个日期"),
-      card("特征覆盖", fmtPct(history.feature_coverage, 2), "积极 / 消极样本 " + fmtPct(history.positive_rate, 2) + " / " + fmtPct(history.negative_rate, 2)),
-      card("积极 / 消极", fmtInt(sentiment.positive_count) + " / " + fmtInt(sentiment.negative_count), "中性 " + fmtInt(sentiment.neutral_count)),
+      card("研判记录", fmtInt(records), (history.symbols || 0) + " 只 · " + (history.dates || 0) + " 个日期"),
+      card("特征覆盖", fmtPct(history.feature_coverage, 2), "有利 / 风险证据 " + fmtPct(history.positive_rate, 2) + " / " + fmtPct(history.negative_rate, 2)),
+      card("本截面：有利 / 风险", fmtInt(sentiment.positive_count) + " / " + fmtInt(sentiment.negative_count), "证据不明确 " + fmtInt(sentiment.neutral_count)),
       card("最终偏置", (sentiment.bias_bp >= 0 ? "+" : "") + fmtInt(sentiment.bias_bp) + " bp", sentiment.applied ? "已应用" : "本次未触发"),
     ].join("");
 
     const rows = sentiment.rows || [];
     if (!rows.length) {
-      $("#v2Sentiment").innerHTML = '<tbody><tr><td colspan="9">没有可展示的股票级情绪记录。</td></tr></tbody>';
+      $("#v2Sentiment").innerHTML = '<tbody><tr><td colspan="9">没有可展示的股票级文本研判记录。</td></tr></tbody>';
       return;
     }
     const body = rows
@@ -523,7 +522,7 @@
       )
       .join("");
     $("#v2Sentiment").innerHTML =
-      "<thead><tr><th>代码</th><th>名称</th><th>三分类</th><th>积极 0/1</th><th>消极 0/1</th><th>置信度</th><th>报告日</th><th>判定理由</th><th>研究报告</th></tr></thead><tbody>" + body + "</tbody>";
+      "<thead><tr><th>代码</th><th>名称</th><th>研判结果</th><th>有利证据 0/1</th><th>风险证据 0/1</th><th>置信度</th><th>报告日</th><th>判定理由</th><th>研究报告</th></tr></thead><tbody>" + body + "</tbody>";
   }
 
   function renderStyle(payload) {
@@ -667,7 +666,7 @@
       fact("Sharpe", Number(best.sharpe || 0).toFixed(2), "波动 " + fmtPct(best.annual_volatility)),
       fact("最大回撤", fmtPct(best.max_drawdown), "成本拖累 " + fmtPct(best.cost_drag_annual)),
       fact("Rank IC", Number(rankIc.ic_mean || 0).toFixed(4), "ICIR " + Number(rankIc.ic_ir || 0).toFixed(2)),
-      fact("AI 研究报告", fmtInt(history.records), (history.symbols || 0) + " 只 · " + (history.dates || 0) + " 个截面"),
+      fact("文本研判记录", fmtInt(history.records), (history.symbols || 0) + " 只 · " + (history.dates || 0) + " 个截面"),
     ].join("");
     $("#v2DatasetHeadline").textContent = research.run_id || "—";
     $("#v2DatasetMeta").textContent = [
@@ -857,20 +856,26 @@
     const total = Number(data.records || 0) || positive + neutral + negative;
     $("#v2SentimentChartMeta").textContent = (data.dates || 0) + " 个截面";
     if (!total) {
-      host.innerHTML = '<div class="v2-fact-empty">当前快照没有 AI 情绪记录。</div>';
+      host.innerHTML = '<div class="v2-fact-empty">当前快照没有文本研判记录。</div>';
       return;
     }
     const parts = [
-      { label: "积极", count: positive, color: "#0b6255" },
-      { label: "中性", count: neutral, color: "#93a19b" },
-      { label: "消极", count: negative, color: "#a5413c" },
+      { label: "有利证据", count: positive, color: "#0b6255" },
+      { label: "证据不明确", count: neutral, color: "#93a19b" },
+      { label: "风险证据", count: negative, color: "#a5413c" },
     ];
+    const missing = Number(data.material_insufficient_records || 0);
+    const evidenceNote = positive === 0
+      ? (missing > 0
+        ? "历史记录中有 " + fmtInt(missing) + " 份报告明确标注材料不足；缺少可追溯公告与新闻时，价格走势不能单独构成有利证据。"
+        : "有利证据为 0：固定规则未识别到两类独立的有利证据。")
+      : "报告生成与证据判定分两次调用，模型只使用 0/1 指示变量，不将措辞或价格走势直接当作积极判断。";
     host.innerHTML = '<div class="v2-sentiment-total"><strong>' + fmtInt(total) + '</strong><span>条分类记录</span></div>' +
-      '<div class="v2-sentiment-bar" role="img" aria-label="AI 情绪分类分布">' + parts.map((part) =>
+      '<div class="v2-sentiment-bar" role="img" aria-label="文本研判方向分布">' + parts.map((part) =>
         '<i style="width:' + (part.count / total * 100).toFixed(2) + '%;background:' + part.color + '" title="' + part.label + ' ' + part.count + ' 条"></i>').join("") + '</div>' +
       '<div class="v2-sentiment-legend">' + parts.map((part) =>
         '<span><i style="background:' + part.color + '"></i>' + part.label + '<b>' + fmtInt(part.count) + ' · ' + fmtPct(part.count / total, 1) + '</b></span>').join("") + '</div>' +
-      '<p class="v2-sentiment-note">报告生成与积极/消极判断分两次调用，模型只使用 0/1 指示变量，不直接使用主观评分。</p>';
+      '<p class="v2-sentiment-note">' + esc(evidenceNote) + '</p>';
   }
 
   function renderMethodFacts(data) {
@@ -884,7 +889,7 @@
       ["样本外检验", fmtInt(coverage.rows) + " 行 / " + fmtInt(coverage.dates) + " 次调仓"],
       ["滚动重训", fmtInt(coverage.refits) + " 次，避免使用未来数据"],
       ["模型", (model.version || "—") + " / " + fmtInt(model.selected_features) + " 个特征"],
-      ["情绪特征", "llm_positive / llm_negative"],
+      ["文本研判特征", "llm_positive / llm_negative"],
     ];
     $("#v2MethodFacts").innerHTML = rows.map((row) =>
       '<div class="v2-method-row"><span>' + esc(row[0]) + '</span><b>' + esc(row[1]) + '</b></div>').join("");

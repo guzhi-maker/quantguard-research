@@ -1,11 +1,12 @@
-"""LLM 情绪指示变量：两次调用、只入库 0/1。
+"""基于可追溯文本证据的研判指示变量：两次调用、只入库 0/1。
 
 流程（与需求一致）：
 
 1. 第一次调用：把公开资讯、公告、最新行情与财务摘要交给大模型，
    生成一份要点式研究报告（事实 + 判断依据，不做投资建议）。
 2. 第二次调用：把这份报告单独交给大模型，只做 positive / negative / neutral
-   三分类，temperature=0，只返回 JSON。
+   三分类，temperature=0，只返回 JSON。界面分别显示为“有利证据占优 /
+   证据不明确 / 风险证据占优”。
 
 为什么不存 0-100 分：同一份报告让模型打分会在 60/70 之间抖动，
 连续值噪声会直接污染训练目标；二元判定在 temperature=0 下重复性高得多，
@@ -13,8 +14,8 @@
 
 纪律：
 - 每个记录都落盘（报告 + 判定 + 事实快照 + 时间戳），可审计、可复现；
-- 只在该股票有可用情绪记录时才允许加偏置，缺失时按中性（0 偏置）处理；
-- 历史回测不能倒填：情绪只能在生成日之后使用，模块按 as_of 严格截断。
+- 只在有可用研判记录时加偏置，缺失时按证据不明确（0 偏置）处理；
+- 历史回测不能倒填：研判记录只能在生成日之后使用，模块按 as_of 严格截断。
 """
 
 from __future__ import annotations
@@ -45,16 +46,24 @@ SENTIMENT_FEATURES = (POSITIVE_FEATURE, NEGATIVE_FEATURE)
 REPORT_SYSTEM = (
     "你是 A 股基本面与事件研究员。只依据用户给出的事实材料撰写研究要点，"
     "不得编造未提供的数字、公告或新闻；材料不足时明确写“材料不足”。"
-    "输出 4-6 条要点：1) 经营与财务变化 2) 近期事件 3) 风险点 4) 需要跟踪的变量。"
+    "每条要点标明证据来源（行情、财务、公告或新闻）；若只有行情数据，"
+    "不得据此推断经营改善、订单增长或事件影响。输出 4-6 条要点："
+    "1) 经营与财务变化 2) 近期事件 3) 风险点 4) 需要跟踪的变量。"
     "不要给出评级、目标价或买卖建议。"
 )
 
 VERDICT_SYSTEM = (
-    "你是文本分类器。只根据给定研究报告判断其整体倾向，输出严格 JSON："
-    '{"verdict": "positive|negative|neutral", "confidence": 0.0-1.0, "reason": "不超过40字"}。'
-    "positive 表示报告整体偏正面（业绩改善、订单/政策利好、风险可控）；"
-    "negative 表示整体偏负面（业绩恶化、诉讼/减持/监管风险）；"
-    "材料不足或正负相抵时为 neutral。不要输出 JSON 以外的任何文字。"
+    "你是可复核的文本证据分类器，不做情感或措辞判断。只使用报告中写明来源的"
+    "事实，并输出严格 JSON："
+    '{"verdict":"positive|negative|neutral","confidence":0.0-1.0,'
+    '"reason":"不超过40字，列明证据类别"}。'
+    "固定规则：positive 至少有两类独立的有利证据（经营或财务改善、订单或合同、"
+    "分红回购、直接相关且明确正面的政策），且没有同等或更强的风险证据；"
+    "negative 至少有两类独立的风险证据（经营或财务恶化、诉讼处罚、减持、"
+    "直接相关且明确负面的政策），且没有同等或更强的有利证据；"
+    "其余为 neutral。股价涨跌、波动率和回撤只有在报告中与已说明事件建立因果关系时"
+    "才能计入；不能仅凭价格走势推断经营或事件方向。材料不足或证据相抵时必须输出"
+    "neutral。不要输出 JSON 以外的任何文字。"
 )
 
 
@@ -196,7 +205,7 @@ def load(run_id: str, derived_dir: Path | None = None) -> pd.DataFrame:
 
 
 def load_latest(run_id: str, as_of, derived_dir: Path | None = None) -> pd.DataFrame:
-    """取每只股票在 as_of 之前（含当日）最近的一条情绪记录。"""
+    """取每只股票在 as_of 之前（含当日）最近的一条研判记录。"""
     frame = load(run_id, derived_dir)
     if frame.empty:
         return frame
@@ -229,7 +238,7 @@ def indicator_matrices(
     derived_dir: Path | None = None,
     missing: float = 0.0,
 ) -> dict[str, pd.DataFrame]:
-    """生成严格按 as_of 截断的积极/消极 0/1 宽表。
+    """生成严格按 as_of 截断的有利/风险证据 0/1 宽表。
 
     规则：
     - positive 且置信度达标记 1；negative / neutral / 未覆盖记 0；
@@ -269,9 +278,9 @@ def indicator_matrix(
     missing: float = 0.0,
     feature: str = POSITIVE_FEATURE,
 ) -> pd.DataFrame:
-    """兼容接口：默认返回积极指示变量宽表。
+    """兼容接口：默认返回有利证据指示变量宽表。
 
-    消极变量请使用 indicator_matrices()，或传 feature=NEGATIVE_FEATURE。
+    风险证据变量请使用 indicator_matrices()，或传 feature=NEGATIVE_FEATURE。
     """
     matrices = indicator_matrices(
         run_id, dates, symbols, derived_dir=derived_dir, missing=missing
@@ -286,7 +295,7 @@ def coverage_stats(
     symbols: pd.Index,
     derived_dir: Path | None = None,
 ) -> dict:
-    """情绪记录与特征覆盖统计，供数据质量和页面展示。"""
+    """研判记录与特征覆盖统计，供数据质量和页面展示。"""
     frame = load(run_id, derived_dir)
     stats = {
         "records": int(len(frame)),
@@ -301,6 +310,7 @@ def coverage_stats(
         "negative_rate": 0.0,
         "positive_samples": 0,
         "negative_samples": 0,
+        "material_insufficient_records": 0,
     }
     if frame.empty:
         return stats
@@ -310,6 +320,8 @@ def coverage_stats(
     positive = matrices[POSITIVE_FEATURE] > 0
     negative = matrices[NEGATIVE_FEATURE] > 0
     classified = positive | negative
+    reports = frame["report"].fillna("").astype(str)
+    material_insufficient = int(reports.str.contains("材料不足", regex=False).sum())
     stats.update(
         {
             "symbols": int(frame["symbol"].nunique()),
@@ -325,6 +337,7 @@ def coverage_stats(
             "negative_rate": round(float(negative.to_numpy().mean()), 6),
             "positive_samples": int(positive.to_numpy().sum()),
             "negative_samples": int(negative.to_numpy().sum()),
+            "material_insufficient_records": material_insufficient,
         }
     )
     return stats
@@ -335,7 +348,7 @@ def bias_series(
     index: pd.Index,
     bias: float,
 ) -> tuple[pd.Series, pd.Series]:
-    """按三分类生成最终得分偏置：积极 +bias，消极 -bias，中性/缺失 0。"""
+    """按三分类生成最终得分偏置：有利 +bias，风险 -bias，不明确/缺失 0。"""
     output = pd.Series(0.0, index=index, dtype=float)
     covered = pd.Series(False, index=index, dtype=bool)
     if latest is None or latest.empty:

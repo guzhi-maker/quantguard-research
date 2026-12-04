@@ -1,4 +1,4 @@
-"""AI 情绪特征与可执行组合的回归测试。"""
+"""文本研判特征与可执行组合的回归测试。"""
 
 from __future__ import annotations
 
@@ -113,6 +113,25 @@ def test_indicator_matrix_is_strictly_asof(tmp_path):
     assert negative.loc[pd.Timestamp("2026-01-03"), symbol_b] == 0.0
 
 
+def test_coverage_stats_counts_material_insufficient_reports(tmp_path):
+    records = [
+        _record("2026-01-02", "000001", "neutral"),
+        _record("2026-01-05", "000001", "neutral"),
+    ]
+    records[0].report = "材料不足：未取得可追溯公告与新闻。"
+    records[1].report = "材料不足：历史截面缺少经营数据。"
+    records.append(_record("2026-01-05", "000002", "negative"))
+    sentiment_mod.save(records, "TEST", derived_dir=tmp_path)
+    stats = sentiment_mod.coverage_stats(
+        "TEST",
+        pd.DatetimeIndex([pd.Timestamp("2026-01-02"), pd.Timestamp("2026-01-05")]),
+        pd.Index(["000001", "000002"]),
+        derived_dir=tmp_path,
+    )
+    assert stats["records"] == 3
+    assert stats["material_insufficient_records"] == 2
+
+
 def test_bias_uses_three_classes_not_binary_negative_for_neutral():
     latest = pd.DataFrame(
         {
@@ -224,3 +243,11 @@ def test_lot_target_and_trade_cost_are_execution_aware():
     )
     assert turnover == 20_000.0
     assert cost > 30.0
+
+
+def test_verdict_prompt_uses_fixed_evidence_rules():
+    prompt = sentiment_mod.VERDICT_SYSTEM
+    assert "不做情感或措辞判断" in prompt
+    assert "至少有两类独立的有利证据" in prompt
+    assert "至少有两类独立的风险证据" in prompt
+    assert "材料不足" in prompt

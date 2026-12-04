@@ -2,8 +2,8 @@
 
 Inputs are real files produced by the project:
 - reports/cost-probe.json       : API usage returned by DeepSeek for a 3-symbol probe
-- reports/v2-final-run.json     : model metrics and sample sentiment rows
-- data/derived/<run>/sentiment/llm_sentiment.parquet : full 248-record sentiment ledger
+- reports/v2-final-run.json     : model metrics and sample text-evidence rows
+- data/derived/<run>/sentiment/llm_sentiment.parquet : full 248-record text-evidence ledger
 - reports/v2-final-backtest-lots-50k.json : lot-aware 50k backtest with per-rebalance costs
 
 Outputs: reports/cost-benefit.json and a printed summary.
@@ -20,6 +20,11 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 RUN_ID = "RAW-20261110-225213-E359DC"
 OUT = ROOT / "reports" / "cost-benefit.json"
+PRODUCT_CSV = ROOT / "v2" / "docs" / "reports" / "ppt-data" / "product_economics.csv"
+
+# Internal rollout gates for a personal research account, not return guarantees.
+COST_GATE = 0.15
+DRAWDOWN_GATE = 0.35
 
 # Official DeepSeek pricing page (2026), CNY per 1M tokens, deepseek-flash tier.
 PRICE = {
@@ -35,6 +40,32 @@ def load_json(path: Path, tolerant: bool = False):
 
         text = re.sub(r'([:\[,]\s*)(-?Infinity|NaN)(?=\s*[,}\]])', r'\1null', text)
     return json.loads(text)
+
+
+def annual_trading_cost(payload: dict, capital: float) -> tuple[float, float]:
+    curve = {
+        pd.Timestamp(key): capital * float(value)
+        for key, value in payload["curves"]["rank_R8.5"].items()
+    }
+    dates = sorted(curve)
+    rebalances = payload["rebalances"]["rank_R8.5"]
+    total_fee = 0.0
+    for item in rebalances:
+        day = pd.Timestamp(item["date"])
+        before = [date for date in dates if date <= day]
+        post_fee_equity = curve[before[-1]] if before else capital
+        cost_rate = float(item["cost"])
+        pre_fee_equity = (
+            post_fee_equity / (1.0 - cost_rate)
+            if cost_rate < 1.0
+            else post_fee_equity
+        )
+        total_fee += pre_fee_equity - post_fee_equity
+    row = next(
+        item for item in payload["table"] if abs(float(item["risk"]) - 8.5) < 1e-9
+    )
+    years = float(row["years"])
+    return total_fee, total_fee / years if years else 0.0
 
 
 def main() -> int:
@@ -162,6 +193,92 @@ def main() -> int:
     bias085 = row85(bias0)
     reach = pd.read_csv(ROOT / "v2" / "docs" / "reports" / "ppt-data" / "ai_bias_reach.csv")
 
+    plan_specs = (
+        (10_000, "成本下限测试", "reports/cost-plan-cap10k.json"),
+        (30_000, "小资金压力测试", "reports/cost-plan-cap30k.json"),
+        (50_000, "个人实盘试点", "reports/v2-final-backtest-lots-50k.json"),
+        (100_000, "规模放大测试", "reports/cost-plan-cap100k.json"),
+        (300_000, "规模化验证", "reports/cost-plan-cap300k.json"),
+        (1_000_000, "容量上限测试", "reports/cost-sens-cap1m.json"),
+    )
+    plan_scenarios = []
+    for capital, label, source in plan_specs:
+        payload = load_json(ROOT / source)
+        row = next(
+            item for item in payload["table"] if abs(float(item["risk"]) - 8.5) < 1e-9
+        )
+        total_fee, annual_fee = annual_trading_cost(payload, capital)
+        avg_positions = float(row["avg_positions"])
+        annual_reports = int(round(avg_positions * 12))
+        annual_api = per_report["peak"] * annual_reports
+        net_excess = capital * float(row["excess_annual_return"])
+        gross_excess = net_excess + annual_fee
+        total_direct_cost = annual_fee + annual_api
+        cost_share = total_direct_cost / gross_excess if gross_excess > 0 else None
+        cost_gate_pass = cost_share is not None and cost_share <= COST_GATE
+        drawdown_gate_pass = abs(float(row["max_drawdown"])) <= DRAWDOWN_GATE
+        historical_gate_pass = cost_gate_pass and drawdown_gate_pass
+
+        if not historical_gate_pass or capital <= 30_000:
+            stage = "P0 纸面验证"
+            decision = "暂缓实盘，先完成纸面跟踪"
+        elif capital <= 50_000:
+            stage = "P1 小资金试点"
+            decision = "进入 6 个月单账户试点"
+        elif capital <= 300_000:
+            stage = "P2 规模验证"
+            decision = "通过 P1 后分阶段扩仓"
+        else:
+            stage = "P3 容量验证"
+            decision = "先做流动性与冲击成本测试"
+
+        failed_gates = []
+        if not cost_gate_pass:
+            failed_gates.append(
+                f"成本占毛超额收益 {cost_share * 100:.1f}%，高于 {COST_GATE * 100:.0f}% 门槛"
+            )
+        if not drawdown_gate_pass:
+            failed_gates.append(
+                f"历史最大回撤 {abs(float(row['max_drawdown'])) * 100:.1f}%，超过 {DRAWDOWN_GATE * 100:.0f}% 参考线"
+            )
+        gate_reason = "；".join(failed_gates) if failed_gates else "成本与回撤均通过历史治理门槛"
+
+        net_excess_after_cost = gross_excess - total_direct_cost
+        plan_scenarios.append(
+            {
+                "label": label,
+                "source": source,
+                "capital_cny": capital,
+                "avg_positions": avg_positions,
+                "annual_return_pct": round(float(row["annual_return"]) * 100, 2),
+                "excess_annual_return_pct": round(
+                    float(row["excess_annual_return"]) * 100, 2
+                ),
+                "max_drawdown_pct": round(float(row["max_drawdown"]) * 100, 2),
+                "annual_trading_cost_cny": round(annual_fee, 2),
+                "annual_api_cost_cny": round(annual_api, 2),
+                "annual_total_cost_cny": round(total_direct_cost, 2),
+                "annual_gross_excess_cny": round(gross_excess, 2),
+                "annual_net_excess_cny": round(gross_excess - total_direct_cost, 2),
+                "annual_net_excess_pct": round(net_excess_after_cost / capital * 100, 2),
+                "monthly_total_cost_cny": round(total_direct_cost / 12, 2),
+                "annual_net_excess_per_10k_cny": round(
+                    net_excess_after_cost / capital * 10_000, 2
+                ),
+                "benefit_cost_ratio": round(gross_excess / total_direct_cost, 2)
+                if total_direct_cost > 0 else None,
+                "cost_share_of_gross_excess_pct": round(cost_share * 100, 2)
+                if cost_share is not None else None,
+                "required_gross_excess_pct": round(total_direct_cost / capital * 100, 2),
+                "cost_gate_pass": cost_gate_pass,
+                "drawdown_gate_pass": drawdown_gate_pass,
+                "historical_gate_pass": historical_gate_pass,
+                "gate_reason": gate_reason,
+                "stage": stage,
+                "decision": decision,
+            }
+        )
+
     result = {
         "timing": timing,
         "ai_bias": {
@@ -178,7 +295,7 @@ def main() -> int:
             "required_bias_max_pp": float(reach["required_bias_pp"].max()),
             "configured_bias_pp": 1.5,
             "positive_records": 0,
-            "note": "Positive bias never fires (0 positive verdicts); negative bias only demotes stocks ranked 34-533, far outside top 8.",
+            "note": "The favorable-evidence bias never fires (0 favorable verdicts); the risk-evidence bias only lowers stocks ranked 34-533, far outside the top 8.",
         },
         "run_id": RUN_ID,
         "api": {
@@ -234,10 +351,50 @@ def main() -> int:
                 api_total / excess_profit_after_all_costs, 6
             ) if excess_profit_after_all_costs > 0 else None,
         },
+        "product_planning": {
+            "target_segment": "有独立交易账户、希望以低固定成本运行量化研究的个人投资者",
+            "planning_scope": "单账户年度直接成本、超额收益与规模化边界；收益均为历史样本外模拟",
+            "gate_thresholds": {
+                "cost_share_of_gross_excess_pct": COST_GATE * 100,
+                "max_drawdown_pct": DRAWDOWN_GATE * 100,
+                "note": "内部上线治理门槛，不是未来收益或回撤保证。",
+            },
+            "scenarios": plan_scenarios,
+            "rollout": [
+                {
+                    "stage": "P0 纸面验证",
+                    "capital": "1-3 万元",
+                    "action": "运行 3 个月纸面组合，核对成交、滑点和报告可用性，不投入真实资金。",
+                    "gate": "直接成本占毛超额收益不高于 15%，且回撤不超过 35%。",
+                },
+                {
+                    "stage": "P1 小资金试点",
+                    "capital": "5 万元",
+                    "action": "单账户、固定 8 只、按月调仓，连续运行 6 个月并记录真实成交偏差。",
+                    "gate": "成本占比不高于 15%，滚动最大回撤不超过 35%，无执行规则漂移。",
+                },
+                {
+                    "stage": "P2 规模验证",
+                    "capital": "10-30 万元",
+                    "action": "通过 P1 后逐步扩仓，单独跟踪整数手、换手率和单票容量。",
+                    "gate": "连续两个季度成本占比不高于 15%，收益与回测跟踪误差可控。",
+                },
+                {
+                    "stage": "P3 容量验证",
+                    "capital": "100 万元及以上",
+                    "action": "先做流动性和滑点压力测试，再决定是否扩仓。",
+                    "gate": "成本增加不显著侵蚀超额收益，且回撤仍在风险预算内。",
+                },
+            ],
+            "decision_rule": "阶段门槛是上线治理建议，不是历史收益保证；任何扩仓都必须先通过样本外与实盘偏差检查。",
+        },
         "fee_rows": fee_rows,
     }
+    PRODUCT_CSV.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(plan_scenarios).to_csv(PRODUCT_CSV, index=False, encoding="utf-8-sig")
     OUT.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({k: result[k] for k in ("api", "timing", "trading", "ai_bias", "ratios")}, ensure_ascii=False, indent=2, default=str))
+    print(json.dumps(result["product_planning"], ensure_ascii=False, indent=2, default=str))
     print(f"written: {OUT}")
     return 0
 

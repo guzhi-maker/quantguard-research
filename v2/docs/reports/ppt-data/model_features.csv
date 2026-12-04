@@ -23,5 +23,5 @@
 成长,rev_growth_q,单季营收同比,0.9992537349849457,2866813,2868954,factor panel
 风险中性,leverage,杠杆率,0.9999602642635609,2868840,2868954,factor panel
 风险中性,residual_vol,原残差波动率,0.979218906960516,2809334,2868954,factor panel
-AI 情绪,llm_positive,AI积极指示,0,0,2868954,sentiment records
-AI 情绪,llm_negative,AI消极指示,0.0005367810010198839,1540,2868954,sentiment records
+文本研判,llm_positive,文本有利证据,0,0,2868954,text evidence records
+文本研判,llm_negative,文本风险证据,0.0005367810010198839,1540,2868954,text evidence records
