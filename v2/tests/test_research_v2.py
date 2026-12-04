@@ -484,7 +484,7 @@ def test_variant_defaults_and_override():
 
     default = pipeline_mod.make_variant()
     assert default["feature_mode"] == "extended"
-    assert default["feature_set"] == "whitelist"
+    assert default["feature_set"] == "extended"
     assert default["label_baseline"] == "industry"
     assert default["calibration"] == "adaptive"
     assert default["use_meta"] == "off"

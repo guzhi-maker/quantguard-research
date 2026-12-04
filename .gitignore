@@ -53,6 +53,12 @@ layout-*.html
 v2/artifacts/*
 !v2/artifacts/samples/
 !v2/artifacts/samples/**
+# 演示图表与配图数据（体积小、随文档走）
+!v2/artifacts/figures/
+!v2/artifacts/figures/**
+!v2/artifacts/fund_compare.json
+!v2/artifacts/extended_run.json
+!v2/artifacts/baseline_same_window.json
 
 # 本地临时脚本与打包目录
 .scratch/

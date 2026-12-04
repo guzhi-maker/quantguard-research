@@ -19,6 +19,8 @@ v2/
 │   ├── walkthrough-v2.md      # 完整示范（2500 日 + 真实行业，当前版）
 │   ├── summary.md             # 模型与分析总结
 │   ├── model-report.md        # 模型构建思路报告（含消融对照）
+│   ├── model-details.md       # 模型全细节：预处理、变量选择、调参依据
+│   ├── code-map.md            # 每个模块、每个函数在干什么
 │   └── workflow.md            # 设计与迭代记录（含验收口径）
 └── artifacts/                 # 复跑结果 JSON（供核对，非代码）
 ```
@@ -52,7 +54,7 @@ python v2/cli.py backtest --horizon 2 --risks 1,5.5,10 --modes optimize,index
 
 ---
 
-## 三份报告
+## 报告与文档
 
 | 文件 | 内容 | 适合 |
 | --- | --- | --- |
@@ -60,6 +62,8 @@ python v2/cli.py backtest --horizon 2 --risks 1,5.5,10 --modes optimize,index
 | [02-构建思路与过程报告](docs/reports/02-construction-process.md) | 数据扩容、特征与模型取舍、消融、负面结果 | 老师、答辩 |
 | [03-PPT 呈现建议](docs/reports/03-ppt-plan.md) | 14 页结构、讲稿节奏、预置问答、视觉建议 | 做课堂展示 |
 | [04-空仓投资者使用报告](docs/reports/04-investor-journey.md) | 以空仓用户视角走完整流程，含 AI 简报与真实感受 | 站在用户侧审视产品 |
+| [模型全细节说明](docs/model-details.md) | 数据预处理、变量选择、超参数与调参依据、验证与已知局限 | 想复现或审查模型的人 |
+| [代码地图](docs/code-map.md) | 每个模块、每个函数在干什么 | 读代码前先看这个 |
 
 ## 网页版（组合研究页）
 

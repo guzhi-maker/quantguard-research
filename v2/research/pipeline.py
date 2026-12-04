@@ -17,6 +17,7 @@ from research import advice as advice_mod
 from research import diagnosis as diagnosis_mod
 from research import evidence as evidence_mod
 from research import features as features_mod
+from research import fundamentals as fundamentals_mod
 from research import labels as labels_mod
 from research import meta as meta_mod
 from research import panel as panel_mod
@@ -124,7 +125,7 @@ def _coverage_ok(coverage: dict) -> bool:
 DEFAULT_VARIANT = {
     "name": "lean",
     "feature_mode": "extended",
-    "feature_set": "whitelist",
+    "feature_set": "extended",
     "label": "none",
     "label_baseline": "industry",
     "seeds": 3,
@@ -216,28 +217,47 @@ def build_inputs(
     )
     _step("特征计算完成，生成标签")
     size = features_mod.size_proxy(panels.amount)
+
+    # 基本面因子（若已构建）：并入候选池；财务按公告日对齐，慢变量用更长回看做去常量。
+    fund_features = fundamentals_mod.load_fundamental_factors(run_id)
+    fund_pool: list[str] = []
+    if fund_features:
+        _step("加载基本面因子")
+        for name, frame in fund_features.items():
+            raw_features[name] = frame
+        fund_pool = [name for name in fundamentals_mod.FUNDAMENTAL_CANDIDATES if name in fund_features]
+
     stock_pool = features_mod.eligible_features(days, len(panels.dates))
     feature_mode = str(variant.get("feature_mode", "extended"))
-    # 实验结论（600 交易日样本）：微观结构特征在 5/20/60 日都不劣于基础特征，
-    # 只有显式指定 base 时才关闭。
     if feature_mode == "base":
         stock_pool = [name for name in stock_pool if name not in features_mod.MICRO_FEATURES]
-    stock_pool, dropped_features = features_mod.drop_constant(raw_features, stock_pool)
+    stock_pool, dropped_price = features_mod.drop_constant(raw_features, stock_pool, lookback=60)
+    fund_pool, dropped_fund = features_mod.drop_constant(
+        raw_features, fund_pool, lookback=250, min_unique=3, min_coverage=0.30
+    )
+    dropped_features = dropped_price + dropped_fund
+    combined_pool = stock_pool + fund_pool
     if len(stock_pool) < 4:
         raise ValueError("快照历史过短，可用于当前标签期限的特征不足")
-    feature_set = str(variant.get("feature_set", "whitelist"))
+
+    feature_set = str(variant.get("feature_set", "extended"))
+    target: list[str] | None = None
     if feature_set == "whitelist":
-        representatives = [name for name in features_mod.WHITELIST if name in stock_pool]
+        target = list(features_mod.WHITELIST)
+    elif feature_set == "extended":
+        target = list(features_mod.WHITELIST) + list(fundamentals_mod.FUNDAMENTAL_DEFAULT)
+    if target is not None:
+        representatives = [name for name in target if name in combined_pool]
         cluster_table = pd.DataFrame({"name": representatives, "cluster": 0})
         if len(representatives) < 4:
             representatives, cluster_table = features_mod.cluster_dedupe(
-                {name: raw_features[name] for name in stock_pool},
+                {name: raw_features[name] for name in combined_pool},
                 panels.close,
                 max_clusters=max_clusters,
             )
     else:
         representatives, cluster_table = features_mod.cluster_dedupe(
-            {name: raw_features[name] for name in stock_pool},
+            {name: raw_features[name] for name in combined_pool},
             panels.close,
             max_clusters=max_clusters,
         )
@@ -253,6 +273,10 @@ def build_inputs(
     )
     dataset = labels_mod.to_long(label_matrix, neutral, end_dates, representatives)
     dataset = dataset.dropna(subset=representatives)
+    min_date = variant.get("min_date")
+    if min_date:
+        # 用于"同一窗口"消融：基本面覆盖不到更早日期时，把对比组也裁到同一区间。
+        dataset = dataset[dataset["date"] >= pd.Timestamp(min_date)]
     if dataset.empty:
         raise ValueError("特征与标签对齐后没有可用样本，请检查快照长度")
 
@@ -274,6 +298,7 @@ def build_inputs(
         "neutral": neutral,
         "size": size,
         "industry_stats": industry_stats,
+        "fundamental_factors": fund_pool,
     }
 
 
@@ -785,6 +810,7 @@ def run_research(
             "available": stock_pool,
             "selected": representatives,
             "clusters": cluster_table.to_dict(orient="records"),
+            "fundamental_factors": inputs.get("fundamental_factors", []),
         },
         "model": model_info,
         "variant": variant,
