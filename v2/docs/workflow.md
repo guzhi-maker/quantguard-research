@@ -5,7 +5,7 @@
 | 文档版本 | v1.0 |
 | 状态 | 设计定稿，待实现 |
 | 适用对象 | 参与建模、组合与报告模块的成员 |
-| 前置阅读 | [数据契约](../docs/data-contract.md)、[因子数据标准](../docs/factor-data-standard.md)、[量化研究方法](../docs/quant-ml-research-methods.md) |
+| 前置阅读 | [数据契约](../../docs/data-contract.md)、[因子数据标准](../../docs/factor-data-standard.md)、[量化研究方法](../../docs/quant-ml-research-methods.md) |
 
 本文是 v2 数据分析和 AI 报告的证据规范。它不描述现有实现，只定义下一版要达成的结构与验收口径。所有参数均为设计取值，实现时以此为准；如需调整须同步修改本文档。
 

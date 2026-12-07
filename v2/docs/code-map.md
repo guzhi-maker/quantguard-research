@@ -37,8 +37,10 @@ v2/cli.py run
 | --- | --- | --- |
 | `preferences.py` | 把风险档位、期限、持仓数解析成组合参数 | 252 |
 | `panel.py` | 读原始 CSV，建宽表面板与可交易掩码 | 254 |
-| `features.py` | 候选特征、中性化、去冗余、IC 检验 | 471 |
-| `fundamentals.py` | 读取基本面因子面板，并入候选池 | 88 |
+| `features.py` | 候选特征、中性化、去冗余、IC 检验 | 495 |
+| `factor_source.py` | 读 `factors.duckdb`，提供 24 因子面板宽表 | 120 |
+| `sentiment.py` | 文本研判记录与两个 0/1 特征 | 576 |
+| `style.py` | 风格暴露统计与中性化 | 169 |
 | `labels.py` | 生成超额收益标签，守住防泄漏纪律 | 151 |
 | `primary.py` | 分位数主模型 + 区间校准 + 模型评估 | 392 |
 | `meta.py` | 元模型（判断可信度，默认关闭） | 150 |
@@ -107,14 +109,23 @@ v2/cli.py run
 | `size_proxy(amount)` | 规模代理：20 日均成交额 |
 | `_rolling_std(frame, window)` | 滚动标准差 |
 
-### `fundamentals.py` — 基本面因子加载
+### `factor_source.py` — 因子面板读取
 
 | 函数 | 作用 |
 | --- | --- |
-| `load_fundamental_factors(run_id)` | 读因子面板 Hive parquet，转成 {因子: 宽表(date×symbol)} |
-| `factor_panel_dir(run_id)` | 定位 `data/derived/<run_id>/factors/factor_panel` |
-| `FUNDAMENTAL_CANDIDATES` | 13 个基本面候选（估值/质量/成长/杠杆/分红） |
-| `FUNDAMENTAL_DEFAULT` | 变量选择后的 4 个入模因子（bp/cfp/rev_growth/gross_margin） |
+| `load_wide(run_id, symbols, dates)` | 读 `factors.duckdb`，返回 {因子: 宽表} + 覆盖率统计；文件缺失时返回空 |
+| `available(run_id)` | 判断因子面板是否已构建 |
+| `STYLE_FACTORS` | 只用于风格中性化、不进模型的两个字段（beta_20d、ln_cap） |
+
+### `sentiment.py` / `style.py`
+
+| 函数 | 作用 |
+| --- | --- |
+| `coverage_stats(run_id, ...)` | 文本研判记录数与覆盖率统计 |
+| `indicator_matrices(...)` | 按 as_of 生成 有利/不利 两个 0/1 宽表 |
+| `build_facts(...)` / `collect_batch(...)` | 组装事实材料、批量调用模型生成研判 |
+| `style.exposure(...)` | 组合的风格暴露（beta、规模） |
+| `style.neutralize(...)` | 按风格因子中性化 |
 
 ### `labels.py` — 标签与防泄漏
 

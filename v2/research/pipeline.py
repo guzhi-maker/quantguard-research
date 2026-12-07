@@ -20,7 +20,6 @@ from research import factor_source
 from research import sentiment as sentiment_mod
 from research import style as style_mod
 from research import features as features_mod
-from research import fundamentals as fundamentals_mod
 from research import labels as labels_mod
 from research import meta as meta_mod
 from research import panel as panel_mod
@@ -244,38 +243,30 @@ def build_inputs(
         raw_features.update(sentiment_matrices)
     size = features_mod.size_proxy(panels.amount)
 
-    # 基本面因子（若已构建）：并入候选池；财务按公告日对齐，慢变量用更长回看做去常量。
-    fund_features = fundamentals_mod.load_fundamental_factors(run_id)
-    fund_pool: list[str] = []
-    if fund_features:
-        _step("加载基本面因子")
-        for name, frame in fund_features.items():
-            raw_features.setdefault(name, frame)
-        fund_pool = [name for name in fundamentals_mod.FUNDAMENTAL_CANDIDATES if name in fund_features]
-
+    # 因子面板因子（估值/质量/成长/杠杆/残差波动）：慢变量用更长回看做去常量。
+    factor_pool = list(model_frames)
     stock_pool = features_mod.eligible_features(days, len(panels.dates))
     feature_mode = str(variant.get("feature_mode", "extended"))
     if feature_mode == "base":
         stock_pool = [name for name in stock_pool if name not in features_mod.MICRO_FEATURES]
     stock_pool, dropped_price = features_mod.drop_constant(raw_features, stock_pool, lookback=60)
-    fund_pool, dropped_fund = features_mod.drop_constant(
-        raw_features, fund_pool, lookback=250, min_unique=3, min_coverage=0.30
+    factor_pool, dropped_factor = features_mod.drop_constant(
+        raw_features, factor_pool, lookback=250, min_unique=3, min_coverage=0.30
     )
-    dropped_features = dropped_price + dropped_fund
+    dropped_features = dropped_price + dropped_factor
     sentiment_pool = [
         name for name in sentiment_mod.SENTIMENT_FEATURES if sentiment_usable
     ]
     # 文本研判是稀疏但明确要求保留的 0/1 特征，不能按覆盖率门槛误删。
-    combined_pool = list(dict.fromkeys(stock_pool + fund_pool + sentiment_pool))
+    combined_pool = list(dict.fromkeys(stock_pool + factor_pool + sentiment_pool))
     if len(stock_pool) < 4:
         raise ValueError("快照历史过短，可用于当前标签期限的特征不足")
 
     feature_set = str(variant.get("feature_set", "whitelist"))
     target: list[str] | None = None
-    if feature_set == "whitelist":
+    if feature_set != "cluster":
+        # 默认白名单：价量 10 + 因子面板 14（+ 文本研判 2），合计 26。
         target = list(features_mod.WHITELIST) + list(features_mod.FACTOR_WHITELIST)
-    elif feature_set == "extended":
-        target = list(features_mod.WHITELIST) + list(fundamentals_mod.FUNDAMENTAL_DEFAULT)
     if target is not None:
         representatives = [name for name in target if name in combined_pool]
         representatives.extend(
@@ -347,7 +338,7 @@ def build_inputs(
         "factor_stats": factor_stats,
         "style": style_frames,
         "sentiment_stats": sentiment_stats,
-        "fundamental_factors": fund_pool,
+        "factor_panel_factors": factor_pool,
         "sentiment_usable": sentiment_usable,
     }
 
@@ -985,7 +976,7 @@ def run_research(
             "available": stock_pool,
             "selected": representatives,
             "clusters": cluster_table.to_dict(orient="records"),
-            "fundamental_factors": inputs.get("fundamental_factors", []),
+            "fundamental_factors": inputs.get("factor_panel_factors", []),
         },
         "model": model_info,
         "execution": execution.as_dict(),
